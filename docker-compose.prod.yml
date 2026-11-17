@@ -1,0 +1,165 @@
+version: '3.9'
+
+services:
+  # ==========================================
+  # PostgreSQL Database Service
+  # ==========================================
+  postgres:
+    image: postgres:16-alpine
+    container_name: jira_prod_postgres
+    restart: always
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-jira_clone_prod}
+      POSTGRES_USER: ${POSTGRES_USER:-jira_prod_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Database password must be set}
+    volumes:
+      - postgres_prod_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-jira_prod_user} -d ${POSTGRES_DB:-jira_clone_prod}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - jira_internal
+
+  # ==========================================
+  # Redis Cache & Message Broker
+  # ==========================================
+  redis:
+    image: redis:7-alpine
+    container_name: jira_prod_redis
+    restart: always
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-redis_secure_prod_password}
+    volumes:
+      - redis_prod_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-redis_secure_prod_password}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    networks:
+      - jira_internal
+
+  # ==========================================
+  # Django Daphne ASGI Application Backend
+  # ==========================================
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.prod
+    container_name: jira_prod_backend
+    restart: always
+    environment:
+      - DJANGO_SETTINGS_MODULE=core.settings.production
+      - DEBUG=False
+      - SECRET_KEY=${SECRET_KEY:?Production Django SECRET_KEY is required}
+      - ALLOWED_HOSTS=${ALLOWED_HOSTS:-localhost,127.0.0.1,backend,frontend}
+      - CORS_ALLOWED_ORIGINS=${CORS_ALLOWED_ORIGINS:-http://localhost,https://yourdomain.com}
+      - POSTGRES_DB=${POSTGRES_DB:-jira_clone_prod}
+      - POSTGRES_USER=${POSTGRES_USER:-jira_prod_user}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - POSTGRES_HOST=postgres
+      - POSTGRES_PORT=5432
+      - REDIS_URL=redis://:${REDIS_PASSWORD:-redis_secure_prod_password}@redis:6379/0
+      - CELERY_BROKER_URL=redis://:${REDIS_PASSWORD:-redis_secure_prod_password}@redis:6379/1
+    volumes:
+      - backend_prod_media:/app/media
+      - backend_prod_static:/app/staticfiles
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - jira_internal
+
+  # ==========================================
+  # Celery Asynchronous Background Worker
+  # ==========================================
+  celery_worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.prod
+    container_name: jira_prod_celery_worker
+    restart: always
+    command: celery -A core worker --loglevel=info --concurrency=4
+    environment:
+      - DJANGO_SETTINGS_MODULE=core.settings.production
+      - DEBUG=False
+      - SECRET_KEY=${SECRET_KEY}
+      - POSTGRES_DB=${POSTGRES_DB:-jira_clone_prod}
+      - POSTGRES_USER=${POSTGRES_USER:-jira_prod_user}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - POSTGRES_HOST=postgres
+      - POSTGRES_PORT=5432
+      - REDIS_URL=redis://:${REDIS_PASSWORD:-redis_secure_prod_password}@redis:6379/0
+      - CELERY_BROKER_URL=redis://:${REDIS_PASSWORD:-redis_secure_prod_password}@redis:6379/1
+    volumes:
+      - backend_prod_media:/app/media
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - jira_internal
+
+  # ==========================================
+  # Celery Beat Periodic Scheduler
+  # ==========================================
+  celery_beat:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.prod
+    container_name: jira_prod_celery_beat
+    restart: always
+    command: celery -A core beat --loglevel=info
+    environment:
+      - DJANGO_SETTINGS_MODULE=core.settings.production
+      - DEBUG=False
+      - SECRET_KEY=${SECRET_KEY}
+      - POSTGRES_DB=${POSTGRES_DB:-jira_clone_prod}
+      - POSTGRES_USER=${POSTGRES_USER:-jira_prod_user}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - POSTGRES_HOST=postgres
+      - POSTGRES_PORT=5432
+      - REDIS_URL=redis://:${REDIS_PASSWORD:-redis_secure_prod_password}@redis:6379/0
+      - CELERY_BROKER_URL=redis://:${REDIS_PASSWORD:-redis_secure_prod_password}@redis:6379/1
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - jira_internal
+
+  # ==========================================
+  # Frontend SPA & Nginx Edge Reverse Proxy
+  # ==========================================
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.prod
+    container_name: jira_prod_frontend
+    restart: always
+    ports:
+      - "80:80"
+    volumes:
+      - backend_prod_media:/app/media:ro
+      - backend_prod_static:/app/staticfiles:ro
+    depends_on:
+      - backend
+    networks:
+      - jira_internal
+
+networks:
+  jira_internal:
+    driver: bridge
+
+volumes:
+  postgres_prod_data:
+  redis_prod_data:
+  backend_prod_media:
+  backend_prod_static:
