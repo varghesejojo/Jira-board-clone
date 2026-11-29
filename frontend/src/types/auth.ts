@@ -22,6 +22,7 @@ export interface UserOrganization {
   slug: string;
   role: OrgRole;
   logo_url?: string;
+  user_role?: OrgRole;
 }
 
 export interface Organization {

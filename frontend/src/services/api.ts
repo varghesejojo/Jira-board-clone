@@ -103,6 +103,9 @@ api.interceptors.response.use(
         processQueue(refreshError as AxiosError, null);
         localStorage.removeItem('jira_auth_tokens');
         localStorage.removeItem('jira_user');
+        localStorage.removeItem('jira_active_org_id');
+        localStorage.removeItem('jira_organizations');
+        localStorage.removeItem('jira_current_project_id');
         window.location.href = '/login';
         return Promise.reject(refreshError);
       } finally {

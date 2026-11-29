@@ -68,6 +68,16 @@ class ProjectViewSet(viewsets.ModelViewSet):
         if not org and not request.user.is_superuser:
             return Response({'detail': 'You do not have access to this organization.'}, status=status.HTTP_403_FORBIDDEN)
 
+        is_admin = OrganizationMembership.objects.filter(
+            organization=org,
+            user=request.user,
+            role__in=[OrganizationMembership.OrgRole.ORG_ADMIN, OrganizationMembership.OrgRole.SUPER_ADMIN],
+            is_active=True
+        ).exists() or request.user.is_superuser
+
+        if not is_admin:
+            return Response({'detail': 'Only organization admins can create projects.'}, status=status.HTTP_403_FORBIDDEN)
+
         serializer = ProjectCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
@@ -87,6 +97,28 @@ class ProjectViewSet(viewsets.ModelViewSet):
             'project': output_serializer.data
         }, status=status.HTTP_201_CREATED)
 
+    def _can_manage_project(self, project, user):
+        if user.is_superuser:
+            return True
+        if project.lead_id == user.id:
+            return True
+        if OrganizationMembership.objects.filter(
+            organization=project.organization,
+            user=user,
+            role__in=[OrganizationMembership.OrgRole.ORG_ADMIN, OrganizationMembership.OrgRole.SUPER_ADMIN],
+            is_active=True
+        ).exists():
+            return True
+        if project.memberships.filter(user=user, role=ProjectMembership.Role.PROJECT_LEAD).exists():
+            return True
+        return False
+
+    def update(self, request, *args, **kwargs):
+        project = self.get_object()
+        if not self._can_manage_project(project, request.user):
+            return Response({'detail': 'Only organization admins or the project lead can edit project settings.'}, status=status.HTTP_403_FORBIDDEN)
+        return super().update(request, *args, **kwargs)
+
     @action(detail=True, methods=['get', 'post'], url_path='members')
     def members(self, request, pk=None):
         project = self.get_object()
@@ -96,6 +128,9 @@ class ProjectViewSet(viewsets.ModelViewSet):
             return Response(ProjectMembershipSerializer(members, many=True).data)
 
         # POST: Add member
+        if not self._can_manage_project(project, request.user):
+            return Response({'detail': 'Only organization admins or the project lead can add members.'}, status=status.HTTP_403_FORBIDDEN)
+
         serializer = AddProjectMemberSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
@@ -118,6 +153,8 @@ class ProjectViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['patch', 'delete'], url_path='members/(?P<member_id>[^/.]+)')
     def member_detail(self, request, pk=None, member_id=None):
         project = self.get_object()
+        if not self._can_manage_project(project, request.user):
+            return Response({'detail': 'Only organization admins or the project lead can manage project members.'}, status=status.HTTP_403_FORBIDDEN)
 
         if request.method == 'PATCH':
             serializer = UpdateProjectMemberRoleSerializer(data=request.data)
@@ -152,6 +189,9 @@ class ProjectViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'], url_path='archive')
     def toggle_archive(self, request, pk=None):
         project = self.get_object()
+        if not self._can_manage_project(project, request.user):
+            return Response({'detail': 'Only organization admins or the project lead can archive this project.'}, status=status.HTTP_403_FORBIDDEN)
+
         if project.status == Project.Status.ARCHIVED:
             project.status = Project.Status.ACTIVE
         else:

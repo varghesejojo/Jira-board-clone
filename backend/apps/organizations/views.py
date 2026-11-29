@@ -147,10 +147,16 @@ class OrganizationViewSet(viewsets.ModelViewSet):
         if not is_admin:
             return Response({'detail': 'Only organization admins can approve invitations.'}, status=status.HTTP_403_FORBIDDEN)
 
-        membership = direct_approve_invitation(org, invitation_id, request.user)
+        membership, user_created = direct_approve_invitation(org, invitation_id, request.user)
+        if user_created:
+            msg = f"Invitation approved! Account provisioned for {membership.user.email}. Temporary password: TempPassword123!"
+        else:
+            msg = f"Invitation approved! {membership.user.email} is now an active member."
+
         return Response({
             'success': True,
-            'message': f"Invitation approved! {membership.user.email} is now an active member.",
+            'message': msg,
+            'temp_password': 'TempPassword123!' if user_created else None,
             'member': OrganizationMembershipSerializer(membership).data
         })
 

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { teamService } from '../../services/teamService';
 import { orgService } from '../../services/orgService';
 import { useTenantStore } from '../../stores/tenantStore';
+import { useAuthStore } from '../../stores/authStore';
 import { Team, TeamRole } from '../../types/team';
 import { OrganizationMember } from '../../types/auth';
 import { Button } from '../../components/ui/button';
@@ -21,6 +22,12 @@ import {
 
 export const TeamsPage: React.FC = () => {
   const { activeOrganization } = useTenantStore();
+  const { user } = useAuthStore();
+
+  const isOrgAdmin =
+    activeOrganization?.role === 'ORG_ADMIN' ||
+    (activeOrganization as any)?.user_role === 'ORG_ADMIN' ||
+    activeOrganization?.role === 'SUPER_ADMIN';
 
   const [teams, setTeams] = useState<Team[]>([]);
   const [orgMembers, setOrgMembers] = useState<OrganizationMember[]>([]);
@@ -134,10 +141,12 @@ export const TeamsPage: React.FC = () => {
           </p>
         </div>
 
-        <Button onClick={() => setIsCreateOpen(true)} className="sm:self-center">
-          <Plus className="w-4 h-4 mr-2" />
-          Create Team
-        </Button>
+        {isOrgAdmin && (
+          <Button onClick={() => setIsCreateOpen(true)} className="sm:self-center">
+            <Plus className="w-4 h-4 mr-2" />
+            Create Team
+          </Button>
+        )}
       </div>
 
       {message && (
@@ -160,66 +169,75 @@ export const TeamsPage: React.FC = () => {
 
       {/* Teams Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {teams.map((team) => (
-          <Card key={team.id} className="flex flex-col justify-between">
-            <CardHeader className="pb-3">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <CardTitle className="text-lg font-bold">{team.name}</CardTitle>
-                  <CardDescription className="mt-1 line-clamp-2">
-                    {team.description || 'No team description provided.'}
-                  </CardDescription>
-                </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setActiveTeamId(team.id)}
-                  className="h-8 text-xs shrink-0"
-                >
-                  <UserPlus className="w-3.5 h-3.5 mr-1.5" />
-                  Add
-                </Button>
-              </div>
+        {teams.map((team) => {
+          const canManageTeam = isOrgAdmin || (team.lead && team.lead.id === user?.id);
 
-              {team.lead && (
-                <div className="flex items-center gap-2 mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-500">
-                  <Crown className="w-3.5 h-3.5 text-amber-500" />
-                  <span>Team Lead:</span>
-                  <span className="font-semibold text-slate-800 dark:text-slate-200">
-                    {team.lead.full_name || team.lead.username}
+          return (
+            <Card key={team.id} className="flex flex-col justify-between">
+              <CardHeader className="pb-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <CardTitle className="text-lg font-bold">{team.name}</CardTitle>
+                    <CardDescription className="mt-1 line-clamp-2">
+                      {team.description || 'No team description provided.'}
+                    </CardDescription>
+                  </div>
+                  {canManageTeam && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setActiveTeamId(team.id)}
+                      className="h-8 text-xs shrink-0"
+                    >
+                      <UserPlus className="w-3.5 h-3.5 mr-1.5" />
+                      Add
+                    </Button>
+                  )}
+                </div>
+
+                {team.lead && (
+                  <div className="flex items-center gap-2 mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-500">
+                    <Crown className="w-3.5 h-3.5 text-amber-500" />
+                    <span>Team Lead:</span>
+                    <span className="font-semibold text-slate-800 dark:text-slate-200">
+                      {team.lead.full_name || team.lead.username}
+                    </span>
+                  </div>
+                )}
+              </CardHeader>
+
+              <CardContent>
+                <div className="space-y-2">
+                  <span className="text-xs font-semibold text-slate-500 block">
+                    Members ({team.members?.length || team.member_count})
                   </span>
-                </div>
-              )}
-            </CardHeader>
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-48 overflow-y-auto">
+                    {team.members?.map((mem) => (
+                      <div key={mem.id} className="py-2 flex items-center justify-between text-xs">
+                        <div className="flex items-center gap-2">
+                          <div className="w-6 h-6 rounded-full bg-slate-100 dark:bg-slate-800 font-bold flex items-center justify-center text-[10px] text-slate-600 dark:text-slate-300">
+                            {mem.user.first_name?.[0]?.toUpperCase() || mem.user.email[0].toUpperCase()}
+                          </div>
+                          <div>
+                            <span className="font-medium text-slate-800 dark:text-slate-200 block">
+                              {mem.user.full_name || mem.user.username}
+                            </span>
+                            <span className="text-[10px] text-slate-400">{mem.role}</span>
+                          </div>
+                        </div>
 
-            <CardContent>
-              <div className="space-y-2">
-                <span className="text-xs font-semibold text-slate-500 block">
-                  Members ({team.members?.length || team.member_count})
-                </span>
-                <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-48 overflow-y-auto">
-                  {team.members?.map((mem) => (
-                    <div key={mem.id} className="py-2 flex items-center justify-between text-xs">
-                      <div className="flex items-center gap-2">
-                        <div className="w-6 h-6 rounded-full bg-slate-100 dark:bg-slate-800 font-bold flex items-center justify-center text-[10px] text-slate-600 dark:text-slate-300">
-                          {mem.user.first_name?.[0]?.toUpperCase() || mem.user.email[0].toUpperCase()}
-                        </div>
-                        <div>
-                          <span className="font-medium text-slate-800 dark:text-slate-200 block">
-                            {mem.user.full_name || mem.user.username}
-                          </span>
-                          <span className="text-[10px] text-slate-400">{mem.role}</span>
-                        </div>
+                        {canManageTeam && (
+                          <button
+                            onClick={() => handleRemoveMember(team.id, mem.id)}
+                            className="text-slate-400 hover:text-red-500 p-1"
+                            title="Remove member from team"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
-
-                      <button
-                        onClick={() => handleRemoveMember(team.id, mem.id)}
-                        className="text-slate-400 hover:text-red-500 p-1"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
 
                   {(!team.members || team.members.length === 0) && (
                     <div className="py-3 text-center text-xs text-slate-400">
@@ -227,10 +245,10 @@ export const TeamsPage: React.FC = () => {
                     </div>
                   )}
                 </div>
-              </div>
-            </CardContent>
-          </Card>
-        ))}
+              </CardContent>
+            </Card>
+          );
+        })}
 
         {teams.length === 0 && !isLoading && (
           <div className="col-span-full p-12 text-center rounded-2xl border border-dashed border-slate-300 dark:border-slate-800 bg-white/40 dark:bg-slate-900/40">
@@ -239,10 +257,12 @@ export const TeamsPage: React.FC = () => {
             <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
               Organize your collaborators into Frontend, Backend, QA, and DevOps squads.
             </p>
-            <Button onClick={() => setIsCreateOpen(true)} className="mt-4">
-              <Plus className="w-4 h-4 mr-2" />
-              Create First Team
-            </Button>
+            {isOrgAdmin && (
+              <Button onClick={() => setIsCreateOpen(true)} className="mt-4">
+                <Plus className="w-4 h-4 mr-2" />
+                Create First Team
+              </Button>
+            )}
           </div>
         )}
       </div>

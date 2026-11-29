@@ -1,5 +1,3 @@
-version: '3.9'
-
 services:
   postgres:
     image: postgres:16-alpine
@@ -14,7 +12,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-jira_user} -d ${POSTGRES_DB:-jira_clone}"]
+      test: [ "CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-jira_user} -d ${POSTGRES_DB:-jira_clone}" ]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -28,7 +26,7 @@ services:
     volumes:
       - redis_data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: [ "CMD", "redis-cli", "ping" ]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -39,7 +37,7 @@ services:
       dockerfile: Dockerfile
     container_name: jira_backend
     restart: unless-stopped
-    command: python manage.py runserver 0.0.0.0:8000
+    command: sh -c "python manage.py migrate --noinput && python manage.py runserver 0.0.0.0:8000"
     volumes:
       - ./backend:/app
       - backend_media:/app/media
@@ -47,6 +45,7 @@ services:
       - "8000:8000"
     environment:
       - DEBUG=${DEBUG:-True}
+      - USE_SQLITE_DEV=False
       - SECRET_KEY=${SECRET_KEY:-django-insecure-dev-secret-key-change-in-production}
       - ALLOWED_HOSTS=${ALLOWED_HOSTS:-localhost,127.0.0.1,backend}
       - POSTGRES_DB=${POSTGRES_DB:-jira_clone}
@@ -74,6 +73,7 @@ services:
       - backend_media:/app/media
     environment:
       - DEBUG=${DEBUG:-True}
+      - USE_SQLITE_DEV=False
       - SECRET_KEY=${SECRET_KEY:-django-insecure-dev-secret-key-change-in-production}
       - POSTGRES_DB=${POSTGRES_DB:-jira_clone}
       - POSTGRES_USER=${POSTGRES_USER:-jira_user}
@@ -99,6 +99,7 @@ services:
       - ./backend:/app
     environment:
       - DEBUG=${DEBUG:-True}
+      - USE_SQLITE_DEV=False
       - SECRET_KEY=${SECRET_KEY:-django-insecure-dev-secret-key-change-in-production}
       - POSTGRES_DB=${POSTGRES_DB:-jira_clone}
       - POSTGRES_USER=${POSTGRES_USER:-jira_user}

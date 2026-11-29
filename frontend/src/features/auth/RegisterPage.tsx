@@ -42,13 +42,15 @@ export const RegisterPage: React.FC = () => {
       }
       navigate('/');
     } catch (err: any) {
-      const msg = err.response?.data?.message || err.response?.data?.errors || 'Registration failed.';
-      if (typeof msg === 'object') {
-        const firstKey = Object.keys(msg)[0];
-        const val = msg[firstKey];
-        setError(`${firstKey}: ${Array.isArray(val) ? val[0] : val}`);
+      const errorsObj = err.response?.data?.errors;
+      if (errorsObj && typeof errorsObj === 'object' && Object.keys(errorsObj).length > 0) {
+        const firstKey = Object.keys(errorsObj)[0];
+        const val = errorsObj[firstKey];
+        const detail = Array.isArray(val) ? val[0] : (typeof val === 'string' ? val : JSON.stringify(val));
+        setError(`${firstKey.replace('_', ' ')}: ${detail}`);
       } else {
-        setError(msg);
+        const msg = err.response?.data?.message || err.message || 'Registration failed.';
+        setError(typeof msg === 'string' ? msg : 'Registration failed.');
       }
     } finally {
       setIsLoading(false);

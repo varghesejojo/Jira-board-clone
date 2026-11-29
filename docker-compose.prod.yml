@@ -1,4 +1,8 @@
-version: '3.9'
+x-logging: &default-logging
+  driver: "json-file"
+  options:
+    max-size: "10m"
+    max-file: "3"
 
 services:
   # ==========================================
@@ -8,6 +12,7 @@ services:
     image: postgres:16-alpine
     container_name: jira_prod_postgres
     restart: always
+    logging: *default-logging
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-jira_clone_prod}
       POSTGRES_USER: ${POSTGRES_USER:-jira_prod_user}
@@ -30,6 +35,7 @@ services:
     image: redis:7-alpine
     container_name: jira_prod_redis
     restart: always
+    logging: *default-logging
     command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-redis_secure_prod_password}
     volumes:
       - redis_prod_data:/data
@@ -51,6 +57,7 @@ services:
       dockerfile: Dockerfile.prod
     container_name: jira_prod_backend
     restart: always
+    logging: *default-logging
     environment:
       - DJANGO_SETTINGS_MODULE=core.settings.production
       - DEBUG=False
@@ -84,6 +91,7 @@ services:
       dockerfile: Dockerfile.prod
     container_name: jira_prod_celery_worker
     restart: always
+    logging: *default-logging
     command: celery -A core worker --loglevel=info --concurrency=4
     environment:
       - DJANGO_SETTINGS_MODULE=core.settings.production
@@ -115,6 +123,7 @@ services:
       dockerfile: Dockerfile.prod
     container_name: jira_prod_celery_beat
     restart: always
+    logging: *default-logging
     command: celery -A core beat --loglevel=info
     environment:
       - DJANGO_SETTINGS_MODULE=core.settings.production
@@ -144,6 +153,7 @@ services:
       dockerfile: Dockerfile.prod
     container_name: jira_prod_frontend
     restart: always
+    logging: *default-logging
     ports:
       - "80:80"
     volumes:

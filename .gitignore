@@ -27,3 +27,7 @@ celerybeat-schedule*
 .idea/
 .DS_Store
 Thumbs.db
+
+# Database Backups
+backups/
+*.sql

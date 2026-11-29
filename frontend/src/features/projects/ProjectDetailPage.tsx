@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { projectService } from '../../services/projectService';
 import { orgService } from '../../services/orgService';
 import { useTenantStore } from '../../stores/tenantStore';
+import { useAuthStore } from '../../stores/authStore';
 import { Project, ProjectMembership, ProjectRole, ProjectPriority, ProjectStatus } from '../../types/project';
 import { OrganizationMember } from '../../types/auth';
 import { Button } from '../../components/ui/button';
@@ -27,8 +28,19 @@ export const ProjectDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { activeOrganization } = useTenantStore();
+  const { user } = useAuthStore();
+
+  const isOrgAdmin =
+    activeOrganization?.role === 'ORG_ADMIN' ||
+    (activeOrganization as any)?.user_role === 'ORG_ADMIN' ||
+    activeOrganization?.role === 'SUPER_ADMIN';
 
   const [project, setProject] = useState<Project | null>(null);
+  const isProjectLead =
+    project?.lead?.id === user?.id ||
+    (project as any)?.user_role === 'PROJECT_LEAD' ||
+    (project as any)?.user_role === 'PROJECT_MANAGER';
+  const canManageProject = isOrgAdmin || isProjectLead;
   const [members, setMembers] = useState<ProjectMembership[]>([]);
   const [orgMembers, setOrgMembers] = useState<OrganizationMember[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -203,16 +215,18 @@ export const ProjectDetailPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={handleToggleArchive}>
-            <Archive className="w-4 h-4 mr-2" />
-            {project?.status === 'ARCHIVED' ? 'Restore Project' : 'Archive Project'}
-          </Button>
-          <Button size="sm" onClick={() => setIsAddMemberOpen(true)}>
-            <UserPlus className="w-4 h-4 mr-2" />
-            Add Member
-          </Button>
-        </div>
+        {canManageProject && (
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" onClick={handleToggleArchive}>
+              <Archive className="w-4 h-4 mr-2" />
+              {project?.status === 'ARCHIVED' ? 'Restore Project' : 'Archive Project'}
+            </Button>
+            <Button size="sm" onClick={() => setIsAddMemberOpen(true)}>
+              <UserPlus className="w-4 h-4 mr-2" />
+              Add Member
+            </Button>
+          </div>
+        )}
       </div>
 
       {message && (
@@ -237,14 +251,24 @@ export const ProjectDetailPage: React.FC = () => {
       <Card>
         <CardHeader>
           <CardTitle className="text-base font-semibold">Project General Settings</CardTitle>
-          <CardDescription>Update project name, priorities, and delivery timeline.</CardDescription>
+          <CardDescription>
+            {canManageProject
+              ? 'Update project name, priorities, and delivery timeline.'
+              : 'View project name, priorities, and delivery timeline.'}
+          </CardDescription>
         </CardHeader>
         <form onSubmit={handleUpdateProject}>
           <CardContent className="space-y-4">
             <div className="grid grid-cols-3 gap-3">
               <div className="col-span-2 space-y-1">
                 <Label htmlFor="detail-name">Project Name</Label>
-                <Input id="detail-name" value={name} onChange={(e) => setName(e.target.value)} required />
+                <Input
+                  id="detail-name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  disabled={!canManageProject}
+                  required
+                />
               </div>
 
               <div className="space-y-1">
@@ -252,8 +276,9 @@ export const ProjectDetailPage: React.FC = () => {
                 <select
                   id="detail-priority"
                   value={priority}
+                  disabled={!canManageProject}
                   onChange={(e) => setPriority(e.target.value as ProjectPriority)}
-                  className="w-full text-xs rounded-md border border-input bg-transparent px-3 py-2 shadow-sm text-slate-800 dark:text-slate-200"
+                  className="w-full text-xs rounded-md border border-input bg-transparent px-3 py-2 shadow-sm text-slate-800 dark:text-slate-200 disabled:opacity-60 disabled:cursor-not-allowed"
                 >
                   <option value="HIGHEST">Highest</option>
                   <option value="HIGH">High</option>
@@ -267,11 +292,23 @@ export const ProjectDetailPage: React.FC = () => {
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
                 <Label htmlFor="detail-start">Start Date</Label>
-                <Input id="detail-start" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+                <Input
+                  id="detail-start"
+                  type="date"
+                  value={startDate}
+                  disabled={!canManageProject}
+                  onChange={(e) => setStartDate(e.target.value)}
+                />
               </div>
               <div className="space-y-1">
                 <Label htmlFor="detail-end">Target End Date</Label>
-                <Input id="detail-end" type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+                <Input
+                  id="detail-end"
+                  type="date"
+                  value={endDate}
+                  disabled={!canManageProject}
+                  onChange={(e) => setEndDate(e.target.value)}
+                />
               </div>
             </div>
 
@@ -281,16 +318,19 @@ export const ProjectDetailPage: React.FC = () => {
                 id="detail-desc"
                 rows={2}
                 value={description}
+                disabled={!canManageProject}
                 onChange={(e) => setDescription(e.target.value)}
-                className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-xs shadow-sm focus:outline-none focus:ring-1 focus:ring-ring"
+                className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-xs shadow-sm focus:outline-none focus:ring-1 focus:ring-ring disabled:opacity-60 disabled:cursor-not-allowed"
               />
             </div>
           </CardContent>
-          <CardFooter>
-            <Button type="submit" isLoading={isSaving}>
-              Save Settings
-            </Button>
-          </CardFooter>
+          {canManageProject && (
+            <CardFooter>
+              <Button type="submit" isLoading={isSaving}>
+                Save Settings
+              </Button>
+            </CardFooter>
+          )}
         </form>
       </Card>
 
@@ -314,7 +354,7 @@ export const ProjectDetailPage: React.FC = () => {
                   <th className="py-3 px-6">Email</th>
                   <th className="py-3 px-6">Project Role</th>
                   <th className="py-3 px-6">Assigned Date</th>
-                  <th className="py-3 px-6 text-right">Actions</th>
+                  {canManageProject && <th className="py-3 px-6 text-right">Actions</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
@@ -328,28 +368,34 @@ export const ProjectDetailPage: React.FC = () => {
                     </td>
                     <td className="py-3 px-6 text-slate-500">{mem.user.email}</td>
                     <td className="py-3 px-6">
-                      <select
-                        value={mem.role}
-                        onChange={(e) => handleRoleChange(mem.id, e.target.value as ProjectRole)}
-                        className="text-xs bg-slate-100 dark:bg-slate-800 border-none rounded-md px-2 py-1 text-slate-800 dark:text-slate-200"
-                      >
-                        <option value="PROJECT_MANAGER">Project Manager</option>
-                        <option value="DEVELOPER">Developer</option>
-                        <option value="TESTER">Tester</option>
-                        <option value="VIEWER">Viewer</option>
-                      </select>
+                      {canManageProject ? (
+                        <select
+                          value={mem.role}
+                          onChange={(e) => handleRoleChange(mem.id, e.target.value as ProjectRole)}
+                          className="text-xs bg-slate-100 dark:bg-slate-800 border-none rounded-md px-2 py-1 text-slate-800 dark:text-slate-200"
+                        >
+                          <option value="PROJECT_MANAGER">Project Manager</option>
+                          <option value="DEVELOPER">Developer</option>
+                          <option value="TESTER">Tester</option>
+                          <option value="VIEWER">Viewer</option>
+                        </select>
+                      ) : (
+                        <Badge variant="secondary">{mem.role}</Badge>
+                      )}
                     </td>
                     <td className="py-3 px-6 text-slate-400">{new Date(mem.created_at).toLocaleDateString()}</td>
-                    <td className="py-3 px-6 text-right">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => handleRemoveMember(mem.id, mem.user.full_name || mem.user.email)}
-                        className="text-red-500 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-950/40 h-7 px-2"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </Button>
-                    </td>
+                    {canManageProject && (
+                      <td className="py-3 px-6 text-right">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handleRemoveMember(mem.id, mem.user.full_name || mem.user.email)}
+                          className="text-red-500 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-950/40 h-7 px-2"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </Button>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>

@@ -12,12 +12,19 @@ import {
   PieChart
 } from 'lucide-react';
 import { cn } from '../../utils/cn';
+import { useTenantStore } from '../../stores/tenantStore';
 
 interface SidebarProps {
   collapsed?: boolean;
 }
 
 export const Sidebar: React.FC<SidebarProps> = () => {
+  const { activeOrganization } = useTenantStore();
+  const isOrgAdmin =
+    activeOrganization?.role === 'ORG_ADMIN' ||
+    activeOrganization?.user_role === 'ORG_ADMIN' ||
+    activeOrganization?.role === 'SUPER_ADMIN';
+
   const navItems = [
     { label: 'Dashboard', icon: LayoutDashboard, path: '/' },
     { label: 'Projects', icon: FolderKanban, path: '/projects' },
@@ -28,7 +35,7 @@ export const Sidebar: React.FC<SidebarProps> = () => {
     { label: 'Calendar', icon: Calendar, path: '/calendar' },
     { label: 'Reports & Analytics', icon: PieChart, path: '/reports' },
     { label: 'Teams', icon: Users2, path: '/teams' },
-    { label: 'Org Settings', icon: Building2, path: '/organization/settings' },
+    { label: isOrgAdmin ? 'Org Settings' : 'Team Directory', icon: Building2, path: '/organization/settings' },
   ];
 
   return (

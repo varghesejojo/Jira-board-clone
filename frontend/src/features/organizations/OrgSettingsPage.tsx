@@ -27,6 +27,12 @@ export const OrgSettingsPage: React.FC = () => {
   const { activeOrganization } = useTenantStore();
   const { user } = useAuthStore();
 
+  const isOrgAdmin =
+    activeOrganization?.role === 'ORG_ADMIN' ||
+    activeOrganization?.user_role === 'ORG_ADMIN' ||
+    activeOrganization?.role === 'SUPER_ADMIN' ||
+    (user as any)?.is_superuser;
+
   const [members, setMembers] = useState<OrganizationMember[]>([]);
   const [invitations, setInvitations] = useState<OrganizationInvitation[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -116,7 +122,16 @@ export const OrgSettingsPage: React.FC = () => {
       setMessage({ text: res.message || `Approved ${email}! They are now an active member.`, type: 'success' });
       fetchOrgData();
     } catch (err: any) {
-      const msg = err.response?.data?.message || err.response?.data?.detail || 'Failed to approve invitation.';
+      const errs = err.response?.data?.errors;
+      let msg = err.response?.data?.message || err.response?.data?.detail || 'Failed to approve invitation.';
+      if (errs) {
+        if (typeof errs === 'string') msg = errs;
+        else if (Array.isArray(errs)) msg = errs[0];
+        else if (typeof errs === 'object') {
+          const firstVal = Object.values(errs)[0];
+          msg = Array.isArray(firstVal) ? (firstVal as string[])[0] : String(firstVal);
+        }
+      }
       setMessage({ text: typeof msg === 'string' ? msg : 'Error approving invitation', type: 'error' });
     } finally {
       setApprovingId(null);
@@ -159,17 +174,21 @@ export const OrgSettingsPage: React.FC = () => {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
             <Building2 className="w-6 h-6 text-blue-600" />
-            {activeOrganization.name} Settings
+            {activeOrganization.name} {isOrgAdmin ? 'Settings' : 'Team Directory'}
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Manage organization members, role-based access, and workspace security.
+            {isOrgAdmin
+              ? 'Manage organization members, role-based access, and workspace security.'
+              : 'View organization members, departments, and active team collaborators.'}
           </p>
         </div>
 
-        <Button onClick={() => setIsInviteOpen(true)} className="sm:self-center">
-          <UserPlus className="w-4 h-4 mr-2" />
-          Invite Member
-        </Button>
+        {isOrgAdmin && (
+          <Button onClick={() => setIsInviteOpen(true)} className="sm:self-center">
+            <UserPlus className="w-4 h-4 mr-2" />
+            Invite Member
+          </Button>
+        )}
       </div>
 
       {/* Notifications banner */}
@@ -245,7 +264,7 @@ export const OrgSettingsPage: React.FC = () => {
                   <th className="py-3 px-6">Email</th>
                   <th className="py-3 px-6">Role</th>
                   <th className="py-3 px-6">Joined Date</th>
-                  <th className="py-3 px-6 text-right">Actions</th>
+                  {isOrgAdmin && <th className="py-3 px-6 text-right">Actions</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -277,41 +296,49 @@ export const OrgSettingsPage: React.FC = () => {
                       </td>
 
                       <td className="py-3.5 px-6">
-                        <select
-                          value={member.role}
-                          onChange={(e) => handleRoleChange(member.id, e.target.value as OrgRole)}
-                          disabled={isSelf}
-                          className="text-xs font-medium bg-slate-100 dark:bg-slate-800 border-none rounded-md px-2.5 py-1 text-slate-900 dark:text-white cursor-pointer focus:ring-1 focus:ring-blue-500 disabled:opacity-75 disabled:cursor-not-allowed"
-                        >
-                          <option value="ORG_ADMIN">Organization Admin</option>
-                          <option value="MEMBER">Member (Full Access)</option>
-                          <option value="GUEST">Guest (Restricted)</option>
-                        </select>
+                        {isOrgAdmin ? (
+                          <select
+                            value={member.role}
+                            onChange={(e) => handleRoleChange(member.id, e.target.value as OrgRole)}
+                            disabled={isSelf}
+                            className="text-xs font-medium bg-slate-100 dark:bg-slate-800 border-none rounded-md px-2.5 py-1 text-slate-900 dark:text-white cursor-pointer focus:ring-1 focus:ring-blue-500 disabled:opacity-75 disabled:cursor-not-allowed"
+                          >
+                            <option value="ORG_ADMIN">Organization Admin</option>
+                            <option value="MEMBER">Member (Full Access)</option>
+                            <option value="GUEST">Guest (Restricted)</option>
+                          </select>
+                        ) : (
+                          <Badge variant={member.role === 'ORG_ADMIN' ? 'default' : 'secondary'}>
+                            {member.role === 'ORG_ADMIN' ? 'Organization Admin' : member.role === 'MEMBER' ? 'Member (Full Access)' : 'Guest (Restricted)'}
+                          </Badge>
+                        )}
                       </td>
 
                       <td className="py-3.5 px-6 text-xs text-slate-400">
                         {new Date(member.created_at).toLocaleDateString()}
                       </td>
 
-                      <td className="py-3.5 px-6 text-right">
-                        {!isSelf && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => handleRemoveMember(member.id, member.user.full_name || member.user.email)}
-                            className="text-red-500 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-950/40 h-8 px-2"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </Button>
-                        )}
-                      </td>
+                      {isOrgAdmin && (
+                        <td className="py-3.5 px-6 text-right">
+                          {!isSelf && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleRemoveMember(member.id, member.user.full_name || member.user.email)}
+                              className="text-red-500 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-950/40 h-8 px-2"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </Button>
+                          )}
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
 
                 {members.length === 0 && !isLoading && (
                   <tr>
-                    <td colSpan={5} className="py-8 text-center text-slate-400 text-xs">
+                    <td colSpan={isOrgAdmin ? 5 : 4} className="py-8 text-center text-slate-400 text-xs">
                       No members found in this organization.
                     </td>
                   </tr>
@@ -323,7 +350,7 @@ export const OrgSettingsPage: React.FC = () => {
       </Card>
 
       {/* Pending Invitations Card */}
-      {invitations.length > 0 && (
+      {isOrgAdmin && invitations.length > 0 && (
         <Card>
           <CardHeader>
             <CardTitle className="text-base font-semibold flex items-center gap-2">

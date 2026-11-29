@@ -5,6 +5,7 @@ from apps.authentication.serializers import UserSerializer
 class OrganizationSerializer(serializers.ModelSerializer):
     member_count = serializers.SerializerMethodField()
     user_role = serializers.SerializerMethodField()
+    role = serializers.SerializerMethodField()
 
     class Meta:
         model = Organization
@@ -22,8 +23,9 @@ class OrganizationSerializer(serializers.ModelSerializer):
             'created_at',
             'member_count',
             'user_role',
+            'role',
         ]
-        read_only_fields = ['id', 'slug', 'created_at', 'member_count', 'user_role']
+        read_only_fields = ['id', 'slug', 'created_at', 'member_count', 'user_role', 'role']
 
     def get_member_count(self, obj):
         return obj.memberships.filter(is_active=True).count()
@@ -34,6 +36,9 @@ class OrganizationSerializer(serializers.ModelSerializer):
             m = obj.memberships.filter(user=request.user, is_active=True).first()
             return m.role if m else None
         return None
+
+    def get_role(self, obj):
+        return self.get_user_role(obj)
 
 
 class OrganizationCreateSerializer(serializers.ModelSerializer):

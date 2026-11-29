@@ -6,14 +6,26 @@ def custom_exception_handler(exc, context):
     response = exception_handler(exc, context)
 
     if response is not None:
+        msg = getattr(exc, 'detail', 'An error occurred while processing the request.')
+        if isinstance(msg, dict) and msg:
+            first_key, first_val = next(iter(msg.items()))
+            if isinstance(first_val, list) and first_val:
+                msg = f"{first_key.replace('_', ' ').capitalize()}: {first_val[0]}"
+            elif isinstance(first_val, str):
+                msg = f"{first_key.replace('_', ' ').capitalize()}: {first_val}"
+            else:
+                msg = 'Validation failed.'
+        elif isinstance(msg, list) and msg:
+            msg = str(msg[0])
+        elif isinstance(msg, (dict, list)):
+            msg = 'Validation failed.'
+
         customized_response = {
             'success': False,
             'status_code': response.status_code,
             'errors': response.data,
-            'message': getattr(exc, 'detail', 'An error occurred while processing the request.')
+            'message': msg
         }
-        if isinstance(customized_response['message'], (dict, list)):
-            customized_response['message'] = 'Validation failed.'
         response.data = customized_response
     else:
         # Handle unhandled server errors gracefully

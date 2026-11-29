@@ -49,7 +49,7 @@ LOCAL_APPS = [
 ]
 
 # Daphne must be listed first in INSTALLED_APPS to enable ASGI runserver support for WebSockets
-if 'test' not in sys.argv:
+if any(cmd in sys.argv for cmd in ['runserver', 'daphne']):
     INSTALLED_APPS = ['daphne'] + DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
 else:
     INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS

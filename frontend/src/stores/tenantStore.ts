@@ -26,14 +26,12 @@ export const useTenantStore = create<TenantState>((set, get) => ({
       console.error(e);
     }
 
-    const currentActive = get().activeOrganization;
-    let nextActive = currentActive;
-
-    if (!nextActive && orgs.length > 0) {
-      const savedOrgId = localStorage.getItem('jira_active_org_id');
-      const found = orgs.find((o) => o.id === savedOrgId);
-      nextActive = found || orgs[0];
+    const savedOrgId = localStorage.getItem('jira_active_org_id') || get().activeOrganization?.id;
+    const nextActive = orgs.find((o) => o.id === savedOrgId) || orgs[0] || null;
+    if (nextActive) {
       localStorage.setItem('jira_active_org_id', nextActive.id);
+    } else {
+      localStorage.removeItem('jira_active_org_id');
     }
 
     set({ organizations: orgs, activeOrganization: nextActive });

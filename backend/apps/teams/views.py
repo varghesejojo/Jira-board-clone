@@ -13,7 +13,7 @@ from .services import (
     add_team_member,
     remove_team_member,
 )
-from apps.organizations.models import Organization
+from apps.organizations.models import Organization, OrganizationMembership
 from django.contrib.auth import get_user_model
 
 User = get_user_model()
@@ -51,6 +51,16 @@ class TeamViewSet(viewsets.ModelViewSet):
         if not org and not request.user.is_superuser:
             return Response({'detail': 'You do not have access to this organization.'}, status=status.HTTP_403_FORBIDDEN)
 
+        is_admin = OrganizationMembership.objects.filter(
+            organization=org,
+            user=request.user,
+            role__in=[OrganizationMembership.OrgRole.ORG_ADMIN, OrganizationMembership.OrgRole.SUPER_ADMIN],
+            is_active=True
+        ).exists() or request.user.is_superuser
+
+        if not is_admin:
+            return Response({'detail': 'Only organization admins can create teams.'}, status=status.HTTP_403_FORBIDDEN)
+
         serializer = TeamCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
@@ -76,6 +86,20 @@ class TeamViewSet(viewsets.ModelViewSet):
             members = team.memberships.select_related('user').all()
             return Response(TeamMembershipSerializer(members, many=True).data)
 
+        # Only Org Admin or Team Lead can add members
+        is_lead_or_admin = (
+            team.lead_id == request.user.id or
+            OrganizationMembership.objects.filter(
+                organization=team.organization,
+                user=request.user,
+                role__in=[OrganizationMembership.OrgRole.ORG_ADMIN, OrganizationMembership.OrgRole.SUPER_ADMIN],
+                is_active=True
+            ).exists() or
+            request.user.is_superuser
+        )
+        if not is_lead_or_admin:
+            return Response({'detail': 'Only organization admins or the team lead can add members to this team.'}, status=status.HTTP_403_FORBIDDEN)
+
         serializer = AddTeamMemberSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
@@ -98,5 +122,20 @@ class TeamViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['delete'], url_path='members/(?P<member_id>[^/.]+)')
     def member_detail(self, request, pk=None, member_id=None):
         team = self.get_object()
+
+        # Only Org Admin or Team Lead can remove members
+        is_lead_or_admin = (
+            team.lead_id == request.user.id or
+            OrganizationMembership.objects.filter(
+                organization=team.organization,
+                user=request.user,
+                role__in=[OrganizationMembership.OrgRole.ORG_ADMIN, OrganizationMembership.OrgRole.SUPER_ADMIN],
+                is_active=True
+            ).exists() or
+            request.user.is_superuser
+        )
+        if not is_lead_or_admin:
+            return Response({'detail': 'Only organization admins or the team lead can remove members from this team.'}, status=status.HTTP_403_FORBIDDEN)
+
         remove_team_member(team, member_id)
         return Response({'success': True, 'message': 'Member removed from team.'})

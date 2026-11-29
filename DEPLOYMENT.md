@@ -1,6 +1,10 @@
 # Enterprise Production Deployment & Operations Guide
 
-This guide provides end-to-end instructions for deploying, operating, securing, and scaling the **Jira Clone Enterprise Project Management System** in production environments.
+This guide provides end-to-end instructions for deploying, operating, securing, and scaling the **Jira Clone Enterprise Project Management System** on live cloud servers (AWS, DigitalOcean, Ubuntu VPS).
+
+> [!NOTE]
+> **Looking for local development, Windows PowerShell scripts, or daily cheat sheets?**
+> See [README.md](file:///c:/Users/JOJO/OneDrive%20-%20Dee%20and%20Lee%20Ltd/Desktop/jira%20project/README.md) for local Docker setup (`docker-compose.yml`), daily coding commands, and Windows database backup/restore scripts (`backup_db.ps1`).
 
 ---
 
@@ -165,6 +169,23 @@ docker compose -f docker-compose.prod.yml logs -f celery_worker --tail=100
 # Nginx web traffic and proxy logs
 docker compose -f docker-compose.prod.yml logs -f frontend --tail=100
 ```
+
+### 5. Disk Space & Storage Management (Preventing Disk Full)
+Every rebuild creates dangling images and caches. Manage storage effortlessly with:
+
+```bash
+# Automatic Zero-Downtime Deployment with instant cleanup:
+./scripts/deploy.sh
+
+# Or manual on-demand cleanup:
+docker image prune -f
+docker builder prune -f --keep-storage 2GB
+
+# Weekly maintenance cron job (add to crontab):
+0 3 * * 0 docker system prune -f >> /var/log/docker_prune.log 2>&1
+```
+> [!IMPORTANT]
+> Never pass `--volumes` to `docker system prune` in production. Standard `docker system prune -f` only cleans unused images, build caches, and dead containers, keeping `postgres_prod_data` safe.
 
 ---
 

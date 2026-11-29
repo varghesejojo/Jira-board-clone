@@ -9,7 +9,8 @@ from .serializers import (
     SprintCreateSerializer,
     SprintUpdateSerializer,
 )
-from apps.projects.models import Project
+from apps.projects.models import Project, ProjectMembership
+from apps.organizations.models import OrganizationMembership
 
 class SprintViewSet(viewsets.ModelViewSet):
     permission_classes = [permissions.IsAuthenticated]
@@ -48,6 +49,9 @@ class SprintViewSet(viewsets.ModelViewSet):
         if not project:
             return Response({'detail': 'Project not found.'}, status=status.HTTP_404_NOT_FOUND)
 
+        if not self._can_manage_project(project, request.user):
+            return Response({'detail': 'Only organization admins or project managers can create sprints.'}, status=status.HTTP_403_FORBIDDEN)
+
         # Calculate next sequence
         last_sprint = Sprint.objects.filter(project=project).order_by('-sequence').first()
         next_seq = (last_sprint.sequence + 1) if last_sprint else 1
@@ -63,9 +67,27 @@ class SprintViewSet(viewsets.ModelViewSet):
 
         return Response(SprintSerializer(sprint).data, status=status.HTTP_201_CREATED)
 
+    def _can_manage_project(self, project, user):
+        if user.is_superuser:
+            return True
+        if project.lead_id == user.id:
+            return True
+        if OrganizationMembership.objects.filter(
+            organization=project.organization,
+            user=user,
+            role__in=[OrganizationMembership.OrgRole.ORG_ADMIN, OrganizationMembership.OrgRole.SUPER_ADMIN],
+            is_active=True
+        ).exists():
+            return True
+        if ProjectMembership.objects.filter(project=project, user=user, role__in=['PROJECT_LEAD', 'PROJECT_MANAGER']).exists():
+            return True
+        return False
+
     @action(detail=True, methods=['post'], url_path='start')
     def start_sprint(self, request, pk=None):
         sprint = self.get_object()
+        if not self._can_manage_project(sprint.project, request.user):
+            return Response({'detail': 'Only organization admins or project managers can start sprints.'}, status=status.HTTP_403_FORBIDDEN)
         if sprint.status == Sprint.Status.COMPLETED:
             return Response({'detail': 'Cannot start a completed sprint.'}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -88,6 +110,8 @@ class SprintViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'], url_path='complete')
     def complete_sprint(self, request, pk=None):
         sprint = self.get_object()
+        if not self._can_manage_project(sprint.project, request.user):
+            return Response({'detail': 'Only organization admins or project managers can complete sprints.'}, status=status.HTTP_403_FORBIDDEN)
         if sprint.status != Sprint.Status.ACTIVE:
             return Response({'detail': 'Only active sprints can be completed.'}, status=status.HTTP_400_BAD_REQUEST)
 

@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { User, AuthTokens, UserOrganization } from '../types/auth';
+import { useTenantStore } from './tenantStore';
 
 interface AuthState {
   user: User | null;
@@ -34,6 +35,8 @@ export const useAuthStore = create<AuthState>((set) => ({
     localStorage.removeItem('jira_auth_tokens');
     localStorage.removeItem('jira_active_org_id');
     localStorage.removeItem('jira_organizations');
+    localStorage.removeItem('jira_current_project_id');
+    useTenantStore.setState({ activeOrganization: null, organizations: [] });
     set({ user: null, tokens: null, isAuthenticated: false, isLoading: false });
   },
 

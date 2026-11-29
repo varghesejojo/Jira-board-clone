@@ -74,7 +74,16 @@ def accept_invitation(token, user):
     if not invitation:
         raise NotFound('Invitation not found.')
 
-    if invitation.status != OrganizationInvitation.Status.PENDING:
+    if invitation.status == OrganizationInvitation.Status.ACCEPTED:
+        existing_membership = OrganizationMembership.objects.filter(
+            organization=organization,
+            user__email__iexact=invitation.email,
+            is_active=True
+        ).first()
+        if existing_membership:
+            return existing_membership
+
+    if invitation.status not in (OrganizationInvitation.Status.PENDING, OrganizationInvitation.Status.ACCEPTED):
         raise ValidationError(f'Invitation is already {invitation.status.lower()}.')
 
     if invitation.is_expired:
@@ -118,9 +127,19 @@ def direct_approve_invitation(organization, invitation_id, actor):
     if not invitation:
         raise NotFound('Invitation not found.')
 
-    if invitation.status != OrganizationInvitation.Status.PENDING:
+    if invitation.status == OrganizationInvitation.Status.ACCEPTED:
+        existing_membership = OrganizationMembership.objects.filter(
+            organization=organization,
+            user__email__iexact=invitation.email,
+            is_active=True
+        ).first()
+        if existing_membership:
+            return existing_membership, False
+
+    if invitation.status not in (OrganizationInvitation.Status.PENDING, OrganizationInvitation.Status.ACCEPTED):
         raise ValidationError(f'Invitation is already {invitation.status.lower()}.')
 
+    user_created = False
     target_user = User.objects.filter(email__iexact=invitation.email).first()
     if not target_user:
         base_name = invitation.email.split('@')[0]
@@ -137,6 +156,7 @@ def direct_approve_invitation(organization, invitation_id, actor):
             first_name=clean_uname.capitalize(),
             last_name=''
         )
+        user_created = True
 
     membership, created = OrganizationMembership.objects.get_or_create(
         organization=organization,
@@ -157,7 +177,7 @@ def direct_approve_invitation(organization, invitation_id, actor):
 
     invitation.status = OrganizationInvitation.Status.ACCEPTED
     invitation.save()
-    return membership
+    return membership, user_created
 
 @transaction.atomic
 def cancel_invitation(organization, invitation_id, actor):

@@ -10,6 +10,8 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useProjectStore } from '../../stores/projectStore';
+import { useAuthStore } from '../../stores/authStore';
+import { useTenantStore } from '../../stores/tenantStore';
 import { projectService } from '../../services/projectService';
 import { sprintService } from '../../services/sprintService';
 import { issueService } from '../../services/issueService';
@@ -23,6 +25,18 @@ export const BacklogPage: React.FC = () => {
   const queryClient = useQueryClient();
   const currentProject = useProjectStore((s) => s.currentProject);
   const setCurrentProject = useProjectStore((s) => s.setCurrentProject);
+  const { user } = useAuthStore();
+  const { activeOrganization } = useTenantStore();
+
+  const isOrgAdmin =
+    activeOrganization?.role === 'ORG_ADMIN' ||
+    (activeOrganization as any)?.user_role === 'ORG_ADMIN' ||
+    activeOrganization?.role === 'SUPER_ADMIN';
+  const isProjectLead =
+    currentProject?.lead?.id === user?.id ||
+    (currentProject as any)?.user_role === 'PROJECT_LEAD' ||
+    (currentProject as any)?.user_role === 'PROJECT_MANAGER';
+  const canManageSprints = isOrgAdmin || isProjectLead;
 
   // Filter & Search
   const [searchQuery, setSearchQuery] = useState('');
@@ -252,18 +266,20 @@ export const BacklogPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => {
-                setSprintName(`Sprint ${sprints.length + 1}`);
-                setCreateSprintModalOpen(true);
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 transition-colors cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Create Sprint</span>
-            </button>
-          </div>
+          {canManageSprints && (
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => {
+                  setSprintName(`Sprint ${sprints.length + 1}`);
+                  setCreateSprintModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 transition-colors cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Create Sprint</span>
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Search */}
@@ -351,7 +367,7 @@ export const BacklogPage: React.FC = () => {
                     </span>
                   </div>
 
-                  {sprint.status === 'PLANNING' && (
+                  {canManageSprints && sprint.status === 'PLANNING' && (
                     <button
                       onClick={() => handleStartSprintSubmit(sprint)}
                       className="inline-flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white shadow-xs transition-colors cursor-pointer"
@@ -361,7 +377,7 @@ export const BacklogPage: React.FC = () => {
                     </button>
                   )}
 
-                  {sprint.status === 'ACTIVE' && (
+                  {canManageSprints && sprint.status === 'ACTIVE' && (
                     <button
                       onClick={() => setCompleteSprintModalOpen(sprint)}
                       className="inline-flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-colors cursor-pointer"

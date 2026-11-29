@@ -29,6 +29,11 @@ export const Navbar: React.FC = () => {
   const { activeOrganization, organizations, setActiveOrganization } = useTenantStore();
   const { currentProject, setCurrentProject } = useProjectStore();
 
+  const isOrgAdmin =
+    activeOrganization?.role === 'ORG_ADMIN' ||
+    (activeOrganization as any)?.user_role === 'ORG_ADMIN' ||
+    activeOrganization?.role === 'SUPER_ADMIN';
+
   const [isOrgDropdownOpen, setIsOrgDropdownOpen] = useState(false);
   const [isProjectDropdownOpen, setIsProjectDropdownOpen] = useState(false);
   const [isUserDropdownOpen, setIsUserDropdownOpen] = useState(false);
@@ -265,7 +270,7 @@ export const Navbar: React.FC = () => {
                   className="flex items-center gap-2.5 px-4 py-2 text-xs text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
                 >
                   <Settings className="w-3.5 h-3.5 text-slate-400" />
-                  Organization Settings
+                  {isOrgAdmin ? 'Organization Settings' : 'Team Directory'}
                 </Link>
 
                 <div className="border-t border-slate-100 dark:border-slate-800 my-1"></div>

@@ -75,6 +75,7 @@ class LoginView(views.APIView):
                 'name': m.organization.name,
                 'slug': m.organization.slug,
                 'role': m.role,
+                'user_role': m.role,
                 'logo_url': m.organization.logo_url,
             }
             for m in memberships
@@ -118,6 +119,7 @@ class MeView(views.APIView):
                 'name': m.organization.name,
                 'slug': m.organization.slug,
                 'role': m.role,
+                'user_role': m.role,
                 'logo_url': m.organization.logo_url,
             }
             for m in memberships

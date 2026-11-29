@@ -22,6 +22,11 @@ export const ProjectsListPage: React.FC = () => {
   const { activeOrganization } = useTenantStore();
   const { setCurrentProject } = useProjectStore();
 
+  const isOrgAdmin =
+    activeOrganization?.role === 'ORG_ADMIN' ||
+    (activeOrganization as any)?.user_role === 'ORG_ADMIN' ||
+    activeOrganization?.role === 'SUPER_ADMIN';
+
   const [projects, setProjects] = useState<Project[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -81,10 +86,12 @@ export const ProjectsListPage: React.FC = () => {
           </p>
         </div>
 
-        <Button onClick={() => setIsCreateOpen(true)} className="sm:self-center shadow-sm">
-          <Plus className="w-4 h-4 mr-2" />
-          Create Project
-        </Button>
+        {isOrgAdmin && (
+          <Button onClick={() => setIsCreateOpen(true)} className="sm:self-center shadow-sm">
+            <Plus className="w-4 h-4 mr-2" />
+            Create Project
+          </Button>
+        )}
       </div>
 
       {/* Filter Bar */}
