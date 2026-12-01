@@ -1,4 +1,5 @@
 from rest_framework import viewsets, permissions, status
+from apps.common.permissions import IsTenantMember
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from .models import WorkflowStatus, Board, BoardColumn
@@ -14,7 +15,7 @@ from apps.projects.models import Project
 
 class WorkflowStatusViewSet(viewsets.ModelViewSet):
     serializer_class = WorkflowStatusSerializer
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, IsTenantMember]
 
     def get_queryset(self):
         org_id = getattr(self.request, 'organization_id', None) or self.request.headers.get('X-Organization-ID')
@@ -33,7 +34,7 @@ class WorkflowStatusViewSet(viewsets.ModelViewSet):
 
 
 class BoardViewSet(viewsets.ModelViewSet):
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, IsTenantMember]
 
     def get_serializer_class(self):
         if self.action == 'create':
@@ -93,7 +94,7 @@ class BoardViewSet(viewsets.ModelViewSet):
 class BoardColumnViewSet(viewsets.ModelViewSet):
     queryset = BoardColumn.objects.all().select_related('status', 'board')
     serializer_class = BoardColumnSerializer
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, IsTenantMember]
 
     def get_serializer_class(self):
         if self.action in ['update', 'partial_update']:

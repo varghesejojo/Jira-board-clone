@@ -1,4 +1,5 @@
 from rest_framework import viewsets, permissions, status, filters
+from apps.common.permissions import IsTenantMember
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from django_filters.rest_framework import DjangoFilterBackend
@@ -24,7 +25,7 @@ from django.contrib.auth import get_user_model
 User = get_user_model()
 
 class ProjectViewSet(viewsets.ModelViewSet):
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, IsTenantMember]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     search_fields = ['name', 'key', 'description']
     filterset_fields = ['project_type', 'status', 'priority']
@@ -109,7 +110,7 @@ class ProjectViewSet(viewsets.ModelViewSet):
             is_active=True
         ).exists():
             return True
-        if project.memberships.filter(user=user, role=ProjectMembership.Role.PROJECT_LEAD).exists():
+        if project.memberships.filter(user=user, role=ProjectMembership.Role.PROJECT_MANAGER).exists():
             return True
         return False
 

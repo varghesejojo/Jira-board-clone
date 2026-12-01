@@ -58,6 +58,19 @@ export const issueService = {
     return response.data;
   },
 
+  updateComment: async (
+    issueId: string,
+    commentId: string,
+    content: string
+  ): Promise<{ success: boolean; comment: IssueComment }> => {
+    const response = await api.patch(`/issues/${issueId}/comments/${commentId}/`, { content });
+    return response.data;
+  },
+
+  deleteComment: async (issueId: string, commentId: string) => {
+    return api.delete(`/issues/${issueId}/comments/${commentId}/`);
+  },
+
   getWorklogs: async (issueId: string): Promise<IssueWorklog[]> => {
     const response = await api.get<IssueWorklog[]>(`/issues/${issueId}/worklogs/`);
     return response.data;

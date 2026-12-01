@@ -1,3 +1,5 @@
+import secrets
+import string
 from django.db import transaction
 from django.utils.text import slugify
 from rest_framework.exceptions import ValidationError, PermissionDenied, NotFound
@@ -5,6 +7,19 @@ from .models import Organization, OrganizationMembership, OrganizationInvitation
 from django.contrib.auth import get_user_model
 
 User = get_user_model()
+
+
+def generate_temporary_password(length: int = 16) -> str:
+    """Generate a random temporary password that passes Django validators."""
+    alphabet = string.ascii_letters + string.digits + '!@#$%'
+    while True:
+        password = ''.join(secrets.choice(alphabet) for _ in range(length))
+        if (
+            any(c.islower() for c in password)
+            and any(c.isupper() for c in password)
+            and any(c.isdigit() for c in password)
+        ):
+            return password
 
 @transaction.atomic
 def create_organization(user, validated_data):
@@ -134,12 +149,13 @@ def direct_approve_invitation(organization, invitation_id, actor):
             is_active=True
         ).first()
         if existing_membership:
-            return existing_membership, False
+            return existing_membership, False, None
 
     if invitation.status not in (OrganizationInvitation.Status.PENDING, OrganizationInvitation.Status.ACCEPTED):
         raise ValidationError(f'Invitation is already {invitation.status.lower()}.')
 
     user_created = False
+    temp_password = None
     target_user = User.objects.filter(email__iexact=invitation.email).first()
     if not target_user:
         base_name = invitation.email.split('@')[0]
@@ -149,10 +165,11 @@ def direct_approve_invitation(organization, invitation_id, actor):
         while User.objects.filter(username=username).exists():
             username = f"{clean_uname}_{counter}"
             counter += 1
+        temp_password = generate_temporary_password()
         target_user = User.objects.create_user(
             username=username,
             email=invitation.email.lower(),
-            password='TempPassword123!',
+            password=temp_password,
             first_name=clean_uname.capitalize(),
             last_name=''
         )
@@ -177,7 +194,7 @@ def direct_approve_invitation(organization, invitation_id, actor):
 
     invitation.status = OrganizationInvitation.Status.ACCEPTED
     invitation.save()
-    return membership, user_created
+    return membership, user_created, temp_password
 
 @transaction.atomic
 def cancel_invitation(organization, invitation_id, actor):

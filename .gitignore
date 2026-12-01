@@ -3,6 +3,7 @@ node_modules/
 dist/
 .env
 .env.local
+.env.production
 
 # Python & Celery
 __pycache__/
@@ -22,12 +23,17 @@ celerybeat-schedule*
 *.tsbuildinfo
 *.log
 
+# Generated Vite config copies (source of truth is vite.config.ts)
+frontend/vite.config.js
+frontend/vite.config.d.ts
+
 # IDE & OS
 .vscode/
 .idea/
 .DS_Store
 Thumbs.db
 
-# Database Backups
-backups/
+# Database Backups / local dumps (never push real data)
+backups/*
+!backups/.gitkeep
 *.sql

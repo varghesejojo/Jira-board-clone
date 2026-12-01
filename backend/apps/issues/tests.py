@@ -120,6 +120,18 @@ class IssueManagementTests(TestCase):
         }, format='json')
         self.assertEqual(comment_res.status_code, status.HTTP_201_CREATED)
         self.assertIn('Investigating signature', comment_res.data['comment']['content'])
+        comment_id = comment_res.data['comment']['id']
+
+        # Edit comment
+        edit_res = self.client.patch(f'/api/v1/issues/{issue_id}/comments/{comment_id}/', {
+            'content': 'Updated investigation notes'
+        }, format='json')
+        self.assertEqual(edit_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(edit_res.data['comment']['content'], 'Updated investigation notes')
+
+        # Delete comment
+        del_res = self.client.delete(f'/api/v1/issues/{issue_id}/comments/{comment_id}/')
+        self.assertEqual(del_res.status_code, status.HTTP_200_OK)
 
         # Log work
         worklog_res = self.client.post(f'/api/v1/issues/{issue_id}/worklogs/', {

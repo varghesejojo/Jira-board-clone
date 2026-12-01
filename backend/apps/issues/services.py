@@ -165,6 +165,54 @@ def add_comment(issue, author, content):
 
     return comment
 
+
+@transaction.atomic
+def update_comment(issue, comment_id, actor, content):
+    """Update a comment; only the author may edit."""
+    comment = IssueComment.objects.filter(id=comment_id, issue=issue).first()
+    if not comment:
+        raise NotFound('Comment not found.')
+    if comment.author_id != actor.id and not actor.is_superuser:
+        raise ValidationError('You can only edit your own comments.')
+
+    old_content = comment.content
+    comment.content = content
+    usernames = re.findall(r'@([a-zA-Z0-9_.+-]+)', content)
+    mentioned_users = list(User.objects.filter(
+        models.Q(username__in=usernames) | models.Q(email__in=usernames)
+    ).values_list('id', flat=True))
+    comment.mentions = [str(uid) for uid in mentioned_users]
+    comment.save(update_fields=['content', 'mentions', 'updated_at'])
+
+    IssueHistory.objects.create(
+        issue=issue,
+        actor=actor,
+        field_name='comment',
+        old_value=old_content[:200],
+        new_value=f'Updated comment #{comment.id}',
+    )
+    return comment
+
+
+@transaction.atomic
+def delete_comment(issue, comment_id, actor):
+    """Delete a comment; only the author may delete."""
+    comment = IssueComment.objects.filter(id=comment_id, issue=issue).first()
+    if not comment:
+        raise NotFound('Comment not found.')
+    if comment.author_id != actor.id and not actor.is_superuser:
+        raise ValidationError('You can only delete your own comments.')
+
+    IssueHistory.objects.create(
+        issue=issue,
+        actor=actor,
+        field_name='comment',
+        old_value=f'Comment #{comment.id}',
+        new_value='Deleted',
+    )
+    comment.delete()
+
+
 @transaction.atomic
 def log_work(issue, author, time_spent_minutes, description='', started_at=None):
     """Logs work against an issue and updates aggregate logged_minutes."""

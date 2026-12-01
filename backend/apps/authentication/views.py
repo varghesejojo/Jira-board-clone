@@ -18,6 +18,8 @@ from .services import (
     authenticate_user,
     generate_tokens_for_user,
     change_password,
+    request_password_reset,
+    reset_password_with_token,
 )
 from apps.organizations.models import OrganizationMembership
 
@@ -167,7 +169,7 @@ class ForgotPasswordView(views.APIView):
     def post(self, request):
         serializer = ForgotPasswordSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        # Note: In production this dispatches a reset token email via Celery
+        request_password_reset(serializer.validated_data['email'])
         return Response({
             'success': True,
             'message': 'If an account exists with this email, password reset instructions have been sent.'
@@ -181,6 +183,10 @@ class ResetPasswordView(views.APIView):
     def post(self, request):
         serializer = ResetPasswordSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        reset_password_with_token(
+            token=serializer.validated_data['token'],
+            new_password=serializer.validated_data['new_password'],
+        )
         return Response({
             'success': True,
             'message': 'Password has been reset successfully.'

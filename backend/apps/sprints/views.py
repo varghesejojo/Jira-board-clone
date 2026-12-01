@@ -1,6 +1,7 @@
 from django.utils import timezone
 from django.db import models
 from rest_framework import viewsets, permissions, status
+from apps.common.permissions import IsTenantMember
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from .models import Sprint
@@ -13,7 +14,7 @@ from apps.projects.models import Project, ProjectMembership
 from apps.organizations.models import OrganizationMembership
 
 class SprintViewSet(viewsets.ModelViewSet):
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, IsTenantMember]
 
     def get_serializer_class(self):
         if self.action == 'create':
@@ -79,7 +80,7 @@ class SprintViewSet(viewsets.ModelViewSet):
             is_active=True
         ).exists():
             return True
-        if ProjectMembership.objects.filter(project=project, user=user, role__in=['PROJECT_LEAD', 'PROJECT_MANAGER']).exists():
+        if ProjectMembership.objects.filter(project=project, user=user, role=ProjectMembership.Role.PROJECT_MANAGER).exists():
             return True
         return False
 

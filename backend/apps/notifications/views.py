@@ -1,5 +1,6 @@
 from django.utils import timezone
 from rest_framework import viewsets, permissions, status
+from apps.common.permissions import IsTenantMember
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from .models import Notification
@@ -7,7 +8,7 @@ from .serializers import NotificationSerializer
 
 class NotificationViewSet(viewsets.ModelViewSet):
     serializer_class = NotificationSerializer
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, IsTenantMember]
 
     def get_queryset(self):
         user = self.request.user

@@ -23,5 +23,6 @@ jobs:
           key: ${{ secrets.PROD_SSH_PRIVATE_KEY }}
           port: ${{ secrets.PROD_SERVER_PORT || 22 }}
           script: |
-            cd /path/to/jira-clone
+            set -euo pipefail
+            cd "${{ secrets.PROD_APP_PATH }}"
             ./scripts/deploy.sh

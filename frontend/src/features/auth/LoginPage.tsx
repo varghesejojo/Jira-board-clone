@@ -83,9 +83,9 @@ export const LoginPage: React.FC = () => {
             <div className="space-y-1">
               <div className="flex items-center justify-between">
                 <Label htmlFor="password">Password</Label>
-                <a href="#forgot" onClick={(e) => { e.preventDefault(); alert('Password reset email sent in demo mode.'); }} className="text-xs text-blue-600 hover:underline">
+                <Link to="/forgot-password" className="text-xs text-blue-600 hover:underline">
                   Forgot password?
-                </a>
+                </Link>
               </div>
               <Input
                 id="password"

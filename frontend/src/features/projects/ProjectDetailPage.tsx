@@ -38,7 +38,6 @@ export const ProjectDetailPage: React.FC = () => {
   const [project, setProject] = useState<Project | null>(null);
   const isProjectLead =
     project?.lead?.id === user?.id ||
-    (project as any)?.user_role === 'PROJECT_LEAD' ||
     (project as any)?.user_role === 'PROJECT_MANAGER';
   const canManageProject = isOrgAdmin || isProjectLead;
   const [members, setMembers] = useState<ProjectMembership[]>([]);

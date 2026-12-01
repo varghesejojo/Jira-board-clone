@@ -1,4 +1,5 @@
 from rest_framework import viewsets, permissions, status, filters
+from apps.common.permissions import IsTenantMember
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from .models import Team, TeamMembership
@@ -19,7 +20,7 @@ from django.contrib.auth import get_user_model
 User = get_user_model()
 
 class TeamViewSet(viewsets.ModelViewSet):
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, IsTenantMember]
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
     search_fields = ['name', 'description']
     ordering_fields = ['name', 'created_at']

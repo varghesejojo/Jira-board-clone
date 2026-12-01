@@ -3,6 +3,7 @@ from rest_framework import viewsets, permissions, status, filters
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
+from apps.common.permissions import IsTenantMember
 from django_filters.rest_framework import DjangoFilterBackend
 from .models import (
     Issue,
@@ -35,6 +36,8 @@ from .services import (
     create_issue,
     update_issue,
     add_comment,
+    update_comment,
+    delete_comment,
     log_work,
     link_issues,
 )
@@ -46,7 +49,7 @@ from django.contrib.auth import get_user_model
 User = get_user_model()
 
 class IssueViewSet(viewsets.ModelViewSet):
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, IsTenantMember]
     parser_classes = [JSONParser, MultiPartParser, FormParser]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     search_fields = ['key', 'title', 'description']
@@ -316,6 +319,28 @@ class IssueViewSet(viewsets.ModelViewSet):
             'message': 'Comment posted.',
             'comment': IssueCommentSerializer(comment).data
         }, status=status.HTTP_201_CREATED)
+
+    @action(
+        detail=True,
+        methods=['patch', 'delete'],
+        url_path=r'comments/(?P<comment_id>[^/.]+)'
+    )
+    def comment_detail(self, request, pk=None, comment_id=None):
+        issue = self.get_object()
+        if request.method == 'DELETE':
+            delete_comment(issue, comment_id, request.user)
+            return Response({'success': True, 'message': 'Comment deleted.'})
+
+        serializer = CreateCommentSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        comment = update_comment(
+            issue, comment_id, request.user, serializer.validated_data['content']
+        )
+        return Response({
+            'success': True,
+            'message': 'Comment updated.',
+            'comment': IssueCommentSerializer(comment).data,
+        })
 
     @action(detail=True, methods=['get', 'post'], url_path='worklogs')
     def worklogs(self, request, pk=None):

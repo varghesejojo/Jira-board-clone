@@ -34,7 +34,6 @@ export const BacklogPage: React.FC = () => {
     activeOrganization?.role === 'SUPER_ADMIN';
   const isProjectLead =
     currentProject?.lead?.id === user?.id ||
-    (currentProject as any)?.user_role === 'PROJECT_LEAD' ||
     (currentProject as any)?.user_role === 'PROJECT_MANAGER';
   const canManageSprints = isOrgAdmin || isProjectLead;
 

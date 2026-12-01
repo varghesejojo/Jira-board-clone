@@ -2,6 +2,7 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
+from apps.common.permissions import IsTenantMember
 from rest_framework.exceptions import NotFound, PermissionDenied
 from apps.organizations.models import Organization, OrganizationMembership
 from apps.projects.models import Project
@@ -12,7 +13,7 @@ class DashboardAnalyticsView(APIView):
     GET /api/v1/analytics/dashboard/
     Retrieves executive dashboard statistics, distributions, deadlines, and project matrices.
     """
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, IsTenantMember]
 
     def get(self, request):
         org_id = request.headers.get('X-Organization-ID')
@@ -68,7 +69,7 @@ class ProjectReportsView(APIView):
     GET /api/v1/analytics/reports/
     Retrieves sprint burndown, velocity, team workload, and resolution metrics.
     """
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, IsTenantMember]
 
     def get(self, request):
         org_id = request.headers.get('X-Organization-ID')

@@ -230,6 +230,4 @@ class EnterpriseE2EAndSecurityTests(TestCase):
             HTTP_X_ORGANIZATION_ID=str(org_b.id)
         )
         res_spoof = self.client.get('/api/v1/projects/')
-        # Empty queryset or filtered to memberships
-        for p in res_spoof.data.get('results', res_spoof.data):
-            self.assertNotEqual(p['id'], str(project_b.id))
+        self.assertEqual(res_spoof.status_code, status.HTTP_403_FORBIDDEN)

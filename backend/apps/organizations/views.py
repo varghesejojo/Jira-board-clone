@@ -21,11 +21,11 @@ from .services import (
     direct_approve_invitation,
     cancel_invitation,
 )
-from apps.common.permissions import IsTenantAdmin
+from apps.common.permissions import IsTenantAdmin, IsTenantMember
 
 class OrganizationViewSet(viewsets.ModelViewSet):
     serializer_class = OrganizationSerializer
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, IsTenantMember]
 
     def get_queryset(self):
         user = self.request.user
@@ -147,16 +147,21 @@ class OrganizationViewSet(viewsets.ModelViewSet):
         if not is_admin:
             return Response({'detail': 'Only organization admins can approve invitations.'}, status=status.HTTP_403_FORBIDDEN)
 
-        membership, user_created = direct_approve_invitation(org, invitation_id, request.user)
-        if user_created:
-            msg = f"Invitation approved! Account provisioned for {membership.user.email}. Temporary password: TempPassword123!"
+        membership, user_created, temp_password = direct_approve_invitation(
+            org, invitation_id, request.user
+        )
+        if user_created and temp_password:
+            msg = (
+                f"Invitation approved! Account provisioned for {membership.user.email}. "
+                f"Temporary password: {temp_password}"
+            )
         else:
             msg = f"Invitation approved! {membership.user.email} is now an active member."
 
         return Response({
             'success': True,
             'message': msg,
-            'temp_password': 'TempPassword123!' if user_created else None,
+            'temp_password': temp_password if user_created else None,
             'member': OrganizationMembershipSerializer(membership).data
         })
 

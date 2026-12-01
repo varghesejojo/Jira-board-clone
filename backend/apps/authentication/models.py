@@ -1,7 +1,9 @@
 import uuid
+from datetime import timedelta
 from django.contrib.auth.models import AbstractUser
 from django.db import models
-from apps.common.models import TimeStampedModel
+from django.utils import timezone
+from apps.common.models import TimeStampedModel, BaseUUIDModel
 
 class User(AbstractUser, TimeStampedModel):
     """
@@ -29,3 +31,31 @@ class User(AbstractUser, TimeStampedModel):
 
     def __str__(self):
         return f"{self.email} ({self.get_full_name() or self.username})"
+
+
+class PasswordResetToken(BaseUUIDModel):
+    """One-time password reset token emailed to the user."""
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='password_reset_tokens'
+    )
+    token = models.UUIDField(default=uuid.uuid4, unique=True, editable=False, db_index=True)
+    expires_at = models.DateTimeField()
+    used_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = 'password_reset_tokens'
+        ordering = ['-created_at']
+
+    def save(self, *args, **kwargs):
+        if not self.expires_at:
+            self.expires_at = timezone.now() + timedelta(hours=1)
+        super().save(*args, **kwargs)
+
+    @property
+    def is_valid(self):
+        return self.used_at is None and timezone.now() <= self.expires_at
+
+    def __str__(self):
+        return f"Reset token for {self.user.email}"

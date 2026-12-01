@@ -3,6 +3,7 @@ from django.contrib.auth import get_user_model
 from rest_framework.test import APIClient
 from rest_framework import status
 from apps.organizations.models import Organization, OrganizationMembership, OrganizationInvitation
+from apps.authentication.models import PasswordResetToken
 
 User = get_user_model()
 
@@ -95,3 +96,84 @@ class AuthenticationAndOrganizationTests(TestCase):
             user=bob_user,
             role=OrganizationMembership.OrgRole.MEMBER
         ).exists())
+
+    def test_password_reset_flow(self):
+        user = User.objects.create_user(
+            username='resetme',
+            email='reset@example.com',
+            password='OldPassword123!',
+            first_name='Reset',
+            last_name='User',
+        )
+        forgot = self.client.post('/api/v1/auth/forgot-password/', {
+            'email': 'reset@example.com'
+        }, format='json')
+        self.assertEqual(forgot.status_code, status.HTTP_200_OK)
+        token = PasswordResetToken.objects.filter(user=user, used_at__isnull=True).latest('created_at')
+
+        reset = self.client.post('/api/v1/auth/reset-password/', {
+            'token': str(token.token),
+            'new_password': 'NewPassword123!'
+        }, format='json')
+        self.assertEqual(reset.status_code, status.HTTP_200_OK)
+
+        login = self.client.post('/api/v1/auth/login/', {
+            'email': 'reset@example.com',
+            'password': 'NewPassword123!'
+        }, format='json')
+        self.assertEqual(login.status_code, status.HTTP_200_OK)
+
+    def test_project_manager_can_update_project_without_crash(self):
+        """Regression: PROJECT_LEAD AttributeError must not occur."""
+        from apps.projects.models import Project, ProjectMembership
+
+        admin_res = self.client.post('/api/v1/auth/register/', {
+            'first_name': 'Admin',
+            'last_name': 'User',
+            'email': 'pm-admin@company.com',
+            'password': 'AdminPassword123!',
+            'organization_name': 'PM Org'
+        }, format='json')
+        org_id = admin_res.data['organization']['id']
+        admin_token = admin_res.data['tokens']['access']
+        self.client.credentials(
+            HTTP_AUTHORIZATION=f'Bearer {admin_token}',
+            HTTP_X_ORGANIZATION_ID=org_id,
+        )
+        proj_res = self.client.post('/api/v1/projects/', {
+            'name': 'PM Project',
+            'key': 'PMP',
+            'project_type': 'SCRUM',
+        }, format='json')
+        project_id = proj_res.data['project']['id']
+
+        pm_user = User.objects.create_user(
+            username='pmuser',
+            email='pm@company.com',
+            password='PmPassword123!',
+            first_name='Pat',
+            last_name='Manager',
+        )
+        OrganizationMembership.objects.create(
+            organization_id=org_id,
+            user=pm_user,
+            role=OrganizationMembership.OrgRole.MEMBER,
+        )
+        ProjectMembership.objects.create(
+            project_id=project_id,
+            user=pm_user,
+            role=ProjectMembership.Role.PROJECT_MANAGER,
+        )
+
+        login = self.client.post('/api/v1/auth/login/', {
+            'email': 'pm@company.com',
+            'password': 'PmPassword123!'
+        }, format='json')
+        self.client.credentials(
+            HTTP_AUTHORIZATION=f"Bearer {login.data['tokens']['access']}",
+            HTTP_X_ORGANIZATION_ID=org_id,
+        )
+        update = self.client.patch(f'/api/v1/projects/{project_id}/', {
+            'description': 'Updated by project manager'
+        }, format='json')
+        self.assertEqual(update.status_code, status.HTTP_200_OK)

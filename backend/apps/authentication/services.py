@@ -1,9 +1,13 @@
 from django.contrib.auth import get_user_model, authenticate
+from django.core.mail import send_mail
+from django.conf import settings
 from django.db import transaction
+from django.utils import timezone
 from django.utils.text import slugify
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework.exceptions import ValidationError, AuthenticationFailed
 from apps.organizations.models import Organization, OrganizationMembership
+from .models import PasswordResetToken
 import uuid
 
 User = get_user_model()
@@ -96,3 +100,56 @@ def change_password(user, old_password, new_password):
         raise ValidationError({'old_password': 'Old password does not match.'})
     user.set_password(new_password)
     user.save()
+
+
+def request_password_reset(email: str) -> None:
+    """
+    Create a password reset token and email a reset link.
+    Always returns without revealing whether the email exists.
+    """
+    user = User.objects.filter(email__iexact=email.strip().lower()).first()
+    if not user or not user.is_active:
+        return
+
+    PasswordResetToken.objects.filter(user=user, used_at__isnull=True).update(
+        used_at=timezone.now()
+    )
+    reset = PasswordResetToken.objects.create(user=user)
+
+    frontend_base = getattr(settings, 'FRONTEND_URL', 'http://localhost:5173').rstrip('/')
+    reset_url = f"{frontend_base}/reset-password?token={reset.token}"
+
+    send_mail(
+        subject='Reset your Jira Clone password',
+        message=(
+            f'Hi {user.first_name or user.username},\n\n'
+            f'Use this link to reset your password (expires in 1 hour):\n{reset_url}\n\n'
+            f'If you did not request this, you can ignore this email.\n'
+        ),
+        from_email=getattr(settings, 'DEFAULT_FROM_EMAIL', 'noreply@jira-clone.local'),
+        recipient_list=[user.email],
+        fail_silently=True,
+    )
+
+
+@transaction.atomic
+def reset_password_with_token(token: str, new_password: str) -> None:
+    """Validate a reset token and set a new password."""
+    try:
+        token_uuid = uuid.UUID(str(token))
+    except (ValueError, TypeError):
+        raise ValidationError({'token': 'Invalid or expired reset token.'})
+
+    reset = (
+        PasswordResetToken.objects.select_related('user')
+        .filter(token=token_uuid, used_at__isnull=True)
+        .first()
+    )
+    if not reset or not reset.is_valid:
+        raise ValidationError({'token': 'Invalid or expired reset token.'})
+
+    user = reset.user
+    user.set_password(new_password)
+    user.save(update_fields=['password'])
+    reset.used_at = timezone.now()
+    reset.save(update_fields=['used_at', 'updated_at'])

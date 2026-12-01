@@ -1,199 +1,178 @@
-# Enterprise Production Deployment & Operations Guide
+# Deployment Guide
 
-This guide provides end-to-end instructions for deploying, operating, securing, and scaling the **Jira Clone Enterprise Project Management System** on live cloud servers (AWS, DigitalOcean, Ubuntu VPS).
+Use [README.md](README.md) for everyday local Docker commands. This file covers environment variables, local/staging/production setup, backups, security, and troubleshooting.
 
-> [!NOTE]
-> **Looking for local development, Windows PowerShell scripts, or daily cheat sheets?**
-> See [README.md](file:///c:/Users/JOJO/OneDrive%20-%20Dee%20and%20Lee%20Ltd/Desktop/jira%20project/README.md) for local Docker setup (`docker-compose.yml`), daily coding commands, and Windows database backup/restore scripts (`backup_db.ps1`).
+## 1. Requirements
 
----
+| Component | Requirement |
+| :--- | :--- |
+| OS | Windows 10+ (local) or Ubuntu 22.04+ (prod VPS) |
+| Docker | Engine 24+ with Compose v2 |
+| Ports (local) | 5173 (frontend), 8000 (API), 5432 (Postgres), 6379 (Redis) |
+| Ports (prod compose) | 80 (Nginx frontend container) |
 
-## 1. System Architecture
+## 2. Environment variable table
 
-```mermaid
-flowchart TD
-    Client["Client Browsers / Mobile"] -->|"HTTPS:443 / WSS:443"| Nginx["Nginx Reverse Proxy & Static Host"]
-    
-    subgraph Frontend Container
-        Nginx -->|"Static SPA Files"| Dist["React SPA Bundle (/dist)"]
-    end
-    
-    subgraph Backend Services
-        Nginx -->|"REST /api/*"| Daphne["Daphne ASGI Server (Port 8000)"]
-        Nginx -->|"WebSockets /ws/*"| Daphne
-        Daphne -->|"Django ORM"| Postgres[("PostgreSQL 16")]
-        Daphne -->|"PubSub / Channel Layer"| Redis[("Redis 7")]
-        
-        CeleryWorker["Celery Worker (4 Concurrency)"] -->|"Consume Tasks"| Redis
-        CeleryWorker -->|"Read/Write"| Postgres
-        
-        CeleryBeat["Celery Beat Scheduler"] -->|"Enqueue Periodic Tasks"| Redis
-    end
-    
-    subgraph Persistent Storage Volumes
-        Postgres --- VolPG[("postgres_prod_data")]
-        Redis --- VolRedis[("redis_prod_data")]
-        Daphne --- VolMedia[("backend_prod_media")]
-        Nginx --- VolMedia
-    end
+| Name | Purpose | Example | Required |
+| :--- | :--- | :--- | :---: |
+| `DEBUG` | Django debug | `True` / `False` | Yes |
+| `SECRET_KEY` | Django secret | long random string | Yes (prod) |
+| `ALLOWED_HOSTS` | Host allowlist | `localhost,127.0.0.1,backend` | Yes |
+| `CORS_ALLOWED_ORIGINS` | Browser origins (prod) | `https://jira.example.com` | Prod |
+| `POSTGRES_DB` | Database name | `jira_clone` | Yes |
+| `POSTGRES_USER` | DB user | `jira_user` (dev) / `jira_prod_user` (prod default in compose) | Yes |
+| `POSTGRES_PASSWORD` | DB password | strong secret | Yes |
+| `POSTGRES_HOST` | DB host | `postgres` | Yes in Docker |
+| `POSTGRES_PORT` | DB port | `5432` | Yes |
+| `REDIS_URL` | Channels/cache | `redis://redis:6379/0` | Yes |
+| `CELERY_BROKER_URL` | Celery broker | `redis://redis:6379/1` | Yes |
+| `REDIS_PASSWORD` | Redis auth (prod) | strong secret | Prod |
+| `JWT_ACCESS_TOKEN_LIFETIME_MINUTES` | Access TTL | `60` | Optional |
+| `JWT_REFRESH_TOKEN_LIFETIME_DAYS` | Refresh TTL | `7` | Optional |
+| `VITE_API_BASE_URL` | Frontend API base | `http://localhost:8000/api/v1` or `/api/v1` | Yes |
+| `VITE_WS_BASE_URL` | Frontend WS base | `ws://localhost:8000/ws` or `/ws` | Yes |
+| `FRONTEND_URL` | Password-reset links | `http://localhost:5173` | Recommended |
+| `EMAIL_BACKEND` | Django email backend | `django.core.mail.backends.console.EmailBackend` | Optional |
+| `DEFAULT_FROM_EMAIL` | From address | `noreply@jira-clone.local` | Optional |
+| `USE_SQLITE_DEV` | Dev SQLite toggle | Compose sets `False` for Postgres | Dev only |
+| `DJANGO_SETTINGS_MODULE` | Settings module | `core.settings.production` (prod) | Prod |
+
+Templates: [`.env.example`](.env.example), [`.env.production.example`](.env.production.example).
+
+> Prod compose defaults `POSTGRES_USER` to `jira_prod_user` if unset. Align `.env` with that value (or override both compose and docs consistently).
+
+## 3. Local setup (verified)
+
+```powershell
+cd Jira-board-clone
+Copy-Item .env.example .env
+docker compose up -d --build
+docker compose ps
 ```
 
----
+Access:
 
-## 2. Server Prerequisites
+- App: http://localhost:5173
+- API: http://localhost:8000/api/v1/
+- Swagger: http://localhost:8000/api/docs/swagger/
 
-| Component | Minimum Requirements | Recommended Production |
-| :--- | :--- | :--- |
-| **Operating System** | Ubuntu 22.04 LTS / Debian 12 / RHEL 9 | Ubuntu 24.04 LTS / Amazon Linux 2023 |
-| **CPU** | 2 vCPUs | 4+ vCPUs |
-| **RAM** | 4 GB | 8 GB - 16 GB |
-| **Disk Space** | 25 GB SSD | 100+ GB NVMe SSD |
-| **Software** | Docker Engine 24.0+, Docker Compose v2.20+ | Docker Engine 27+, Docker Compose v2.29+ |
+Migrations run automatically on backend start (`migrate --noinput`).
 
----
+### Database seed users
 
-## 3. Production Quickstart (Docker Compose)
+There is no fixture seed command. Create users via `/register` or:
 
-### Step 1: Clone Repository
-```bash
-git clone <your-private-repository-url> jira-clone
-cd jira-clone
+```powershell
+docker compose exec backend python manage.py createsuperuser
 ```
 
-### Step 2: Configure Environment Variables
-Create your production `.env` file from the provided template:
-```bash
-cp .env.production.example .env
+### Tests (verified commands)
+
+```powershell
+docker compose exec -T backend python manage.py test apps --verbosity=1
+docker compose exec -T frontend npm test
+docker compose exec -T frontend npm run build
 ```
 
-Edit `.env` and configure strong secret keys:
-```env
-DEBUG=False
-SECRET_KEY=c3f7b2e8d9a1048576f3b2e8d9a1048576f3b2e8d9a1048576f3b2e8d9a10485
-ALLOWED_HOSTS=jira.yourcompany.com,127.0.0.1,localhost,backend,frontend
-CORS_ALLOWED_ORIGINS=https://jira.yourcompany.com
+## 4. Staging
 
-POSTGRES_DB=jira_clone_prod
-POSTGRES_USER=jira_prod_admin
-POSTGRES_PASSWORD=MyUltraSecureDatabasePassword2026!
+1. Copy `.env.production.example` → `.env` on the staging host.
+2. Set `DEBUG=False`, staging hostnames, strong DB/Redis secrets, `FRONTEND_URL=https://staging.example.com`.
+3. Launch:
 
-REDIS_PASSWORD=MyUltraSecureRedisAuthToken2026!
-```
-
-### Step 3: Build & Launch Containers
 ```bash
 docker compose -f docker-compose.prod.yml up -d --build
-```
-
-### Step 4: Verify Container Health
-```bash
 docker compose -f docker-compose.prod.yml ps
 ```
-All services (`jira_prod_postgres`, `jira_prod_redis`, `jira_prod_backend`, `jira_prod_celery_worker`, `jira_prod_celery_beat`, `jira_prod_frontend`) should report status `Up (healthy)`.
 
-### Step 5: Create Initial Super Admin User
+4. Create an admin with `createsuperuser` as below.
+5. Point DNS / TLS (Cloudflare or Certbot) at the host.
+
+## 5. Production setup
+
+### Build and run
+
 ```bash
+cp .env.production.example .env
+# edit secrets
+docker compose -f docker-compose.prod.yml up -d --build
 docker compose -f docker-compose.prod.yml exec backend python manage.py createsuperuser
 ```
-Follow the interactive prompt to enter username, email, and password.
 
----
+Or use [`scripts/deploy.sh`](scripts/deploy.sh) on the server (git pull + compose build + image prune).
 
-## 4. Domain & SSL/TLS Configuration (HTTPS)
+### GitHub Actions CD
 
-For production deployment with a custom domain (e.g. `jira.yourcompany.com`), use **Let's Encrypt Certbot** or an external reverse proxy (Cloudflare, AWS ALB, Traefik).
+Workflow: [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml).
 
-### Option A: Certbot on Host Nginx
-If running Certbot on the host machine:
-```bash
-sudo apt install -y certbot python3-certbot-nginx
-sudo certbot --nginx -d jira.yourcompany.com
-```
+Required secrets: `PROD_SERVER_IP`, `PROD_SERVER_USER`, `PROD_SSH_PRIVATE_KEY`, optional `PROD_SERVER_PORT`, and **`PROD_APP_PATH`** (absolute path to the clone on the server, e.g. `/opt/jira-clone`).
 
-### Option B: Cloudflare SSL Termination
-1. Point your DNS `A` record `jira.yourcompany.com` to your server's public IP address with Cloudflare Proxy enabled (**Orange Cloud**).
-2. Set Cloudflare SSL/TLS mode to **Full (Strict)**.
-3. Your application is immediately accessible via secure HTTPS and WebSockets.
+### Database migrate / seed
 
----
-
-## 5. Operations & Maintenance Runbooks
-
-### 1. Database Migrations
-Database migrations are automatically applied on container startup via `entrypoint.sh`. To run them manually without downtime:
 ```bash
 docker compose -f docker-compose.prod.yml exec backend python manage.py migrate --noinput
+# entrypoint also migrates on container start
 ```
 
-### 2. Automated Daily Database Backups
-Create a backup script at `/opt/scripts/backup_jira.sh`:
+No automatic demo seed in production.
+
+## 6. HTTPS, CORS, backups, logging, monitoring, rollback
+
+**HTTPS:** Terminate TLS on host Nginx/Certbot or Cloudflare (Full Strict). App compose exposes HTTP to the proxy.
+
+**CORS:** Set `CORS_ALLOWED_ORIGINS` to your HTTPS origin(s) in production settings.
+
+**Backups (local Windows, verified script present):**
+
+```powershell
+.\backup_db.ps1
+.\restore_db.ps1
+```
+
+**Backups (Linux prod):** [`scripts/backup_prod.sh`](scripts/backup_prod.sh), [`scripts/restore_prod.sh`](scripts/restore_prod.sh).
+
+**Logging:**
+
 ```bash
-#!/usr/bin/env bash
-set -e
-
-BACKUP_DIR="/var/backups/jira"
-TIMESTAMP=$(date +"%Y%m%d_%H%M%S")
-mkdir -p "$BACKUP_DIR"
-
-echo "==> Backing up PostgreSQL database..."
-docker compose -f /path/to/jira-clone/docker-compose.prod.yml exec -T postgres \
-  pg_dump -U jira_prod_admin jira_clone_prod | gzip > "$BACKUP_DIR/db_$TIMESTAMP.sql.gz"
-
-echo "==> Backing up user media attachments..."
-tar -czf "$BACKUP_DIR/media_$TIMESTAMP.tar.gz" -C /var/lib/docker/volumes/jira_backend_prod_media/_data .
-
-# Retain backups for 30 days
-find "$BACKUP_DIR" -type f -name "*.gz" -mtime +30 -delete
-
-echo "==> Backup completed: $BACKUP_DIR/db_$TIMESTAMP.sql.gz"
-```
-Schedule via `crontab -e`:
-```cron
-0 2 * * * /opt/scripts/backup_jira.sh >> /var/log/jira_backup.log 2>&1
-```
-
-### 3. Database Disaster Recovery / Restore
-To restore a database dump:
-```bash
-gunzip < /var/backups/jira/db_20261117_020000.sql.gz | docker compose -f docker-compose.prod.yml exec -T postgres psql -U jira_prod_admin -d jira_clone_prod
-```
-
-### 4. Viewing Real-time Application Logs
-```bash
-# Backend ASGI server logs
 docker compose -f docker-compose.prod.yml logs -f backend --tail=100
-
-# Celery worker background job logs
-docker compose -f docker-compose.prod.yml logs -f celery_worker --tail=100
-
-# Nginx web traffic and proxy logs
-docker compose -f docker-compose.prod.yml logs -f frontend --tail=100
 ```
 
-### 5. Disk Space & Storage Management (Preventing Disk Full)
-Every rebuild creates dangling images and caches. Manage storage effortlessly with:
+Prod compose caps json-file logs (`max-size: 10m`, `max-file: 3`).
 
-```bash
-# Automatic Zero-Downtime Deployment with instant cleanup:
-./scripts/deploy.sh
+**Monitoring:** Not bundled. Planned: healthchecks + external uptime (UptimeRobot/Better Stack) and log shipping.
 
-# Or manual on-demand cleanup:
-docker image prune -f
-docker builder prune -f --keep-storage 2GB
+**Rollback:** Redeploy previous git revision via `git checkout <sha>` + `./scripts/deploy.sh`, then restore DB dump if schema moved forward incompatibly.
 
-# Weekly maintenance cron job (add to crontab):
-0 3 * * 0 docker system prune -f >> /var/log/docker_prune.log 2>&1
-```
-> [!IMPORTANT]
-> Never pass `--volumes` to `docker system prune` in production. Standard `docker system prune -f` only cleans unused images, build caches, and dead containers, keeping `postgres_prod_data` safe.
+## 7. Production security checklist
 
----
+- [ ] `DEBUG=False`
+- [ ] Unique strong `SECRET_KEY`, DB password, Redis password
+- [ ] `ALLOWED_HOSTS` and `CORS_ALLOWED_ORIGINS` locked to real domains
+- [ ] HTTPS / WSS only publicly
+- [ ] Rate limiting enabled (`AnonRateThrottle` / `UserRateThrottle` in settings)
+- [ ] Backend runs as non-root `appuser` in `Dockerfile.prod`
+- [ ] Never commit `.env`
+- [ ] Rotate invite temporary passwords shown once in admin UI; force password change after first login (**planned** force-change flag)
+- [ ] GitHub `PROD_APP_PATH` and SSH secrets restricted
 
-## 6. Security Hardening Checklist
+## 8. Hosting notes
 
-- [x] **Non-Root Execution**: Backend runs under unprivileged system user `appuser` (UID 1000).
-- [x] **Rate Limiting**: Throttling configured on all API endpoints (`AnonRateThrottle`, `UserRateThrottle`).
-- [x] **Multi-Tenant Isolation**: Queryset isolation strictly enforced on every database query.
-- [x] **File Upload Restrictions**: 25MB max size limit and executable extension blocking (`.exe`, `.sh`, `.bat`, `.php`, etc.).
-- [x] **Security Headers**: HSTS, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`.
-- [x] **JWT Token Rotation**: Automatic token blacklisting upon logout and rotation on refresh.
+| Option | Fit |
+| :--- | :--- |
+| Single VPS + Docker Compose | Primary path (this repo) |
+| AWS EC2 / Lightsail | Same compose; attach EBS for Docker volumes |
+| DigitalOcean Droplet | Same |
+| Render / Railway | Possible with managed Postgres/Redis; rewrite Docker/procfiles — **not packaged** |
+| Vercel (frontend only) | SPA can deploy separately; API must stay on ASGI host |
+
+## 9. Troubleshooting
+
+| Symptom | Likely cause | Fix |
+| :--- | :--- | :--- |
+| `relation does not exist` | Fresh volume, migrations not applied | `docker compose exec backend python manage.py migrate` |
+| Empty DB after `down -v` | Volumes deleted | Restore `.\restore_db.ps1` |
+| 403 on API with org header | Spoofed / wrong `X-Organization-ID` | Switch org in UI or use membership org id |
+| Password reset “sent” but no inbox | Console email backend | Read `docker compose logs backend` for the message |
+| Swagger 404 at `/api/docs/` | Wrong path | Use `/api/docs/swagger/` |
+| Frontend cannot reach API | `VITE_API_BASE_URL` | Must be reachable from the browser (`localhost:8000` in local compose) |
+| Redis auth errors in prod | Missing `REDIS_PASSWORD` alignment | Match URL and `redis-server --requirepass` |
