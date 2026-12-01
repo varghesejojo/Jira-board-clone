@@ -14,7 +14,10 @@ docker compose ps             # all services Up; postgres/redis healthy
 ```
 
 - Frontend: http://localhost:5173  
-- API docs: http://localhost:8000/api/docs/swagger/
+- API docs: http://localhost:8000/api/docs/swagger/  
+- **Dummy mail inbox (Mailpit):** http://localhost:8025  
+
+All app emails in local Docker go to Mailpit (not a real Gmail inbox). Open Mailpit to read password-reset and invite messages.
 
 ### Seed / test users
 

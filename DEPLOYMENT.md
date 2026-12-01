@@ -1,178 +1,254 @@
-# Deployment Guide
+# Deployment & CI/CD Guide
 
-Use [README.md](README.md) for everyday local Docker commands. This file covers environment variables, local/staging/production setup, backups, security, and troubleshooting.
+## Branch model
 
-## 1. Requirements
+| Branch | Purpose | Auto-deploy? |
+| :--- | :--- | :---: |
+| `main` | Development / default GitHub branch | No |
+| `prod` | Production release branch | **Yes** → live server |
 
-| Component | Requirement |
-| :--- | :--- |
-| OS | Windows 10+ (local) or Ubuntu 22.04+ (prod VPS) |
-| Docker | Engine 24+ with Compose v2 |
-| Ports (local) | 5173 (frontend), 8000 (API), 5432 (Postgres), 6379 (Redis) |
-| Ports (prod compose) | 80 (Nginx frontend container) |
+**Release flow:** work on `main` → merge `main` into `prod` → push `prod` → GitHub Actions SSHs to your VPS and runs `./scripts/deploy.sh`.
 
-## 2. Environment variable table
+---
 
-| Name | Purpose | Example | Required |
-| :--- | :--- | :--- | :---: |
-| `DEBUG` | Django debug | `True` / `False` | Yes |
-| `SECRET_KEY` | Django secret | long random string | Yes (prod) |
-| `ALLOWED_HOSTS` | Host allowlist | `localhost,127.0.0.1,backend` | Yes |
-| `CORS_ALLOWED_ORIGINS` | Browser origins (prod) | `https://jira.example.com` | Prod |
-| `POSTGRES_DB` | Database name | `jira_clone` | Yes |
-| `POSTGRES_USER` | DB user | `jira_user` (dev) / `jira_prod_user` (prod default in compose) | Yes |
-| `POSTGRES_PASSWORD` | DB password | strong secret | Yes |
-| `POSTGRES_HOST` | DB host | `postgres` | Yes in Docker |
-| `POSTGRES_PORT` | DB port | `5432` | Yes |
-| `REDIS_URL` | Channels/cache | `redis://redis:6379/0` | Yes |
-| `CELERY_BROKER_URL` | Celery broker | `redis://redis:6379/1` | Yes |
-| `REDIS_PASSWORD` | Redis auth (prod) | strong secret | Prod |
-| `JWT_ACCESS_TOKEN_LIFETIME_MINUTES` | Access TTL | `60` | Optional |
-| `JWT_REFRESH_TOKEN_LIFETIME_DAYS` | Refresh TTL | `7` | Optional |
-| `VITE_API_BASE_URL` | Frontend API base | `http://localhost:8000/api/v1` or `/api/v1` | Yes |
-| `VITE_WS_BASE_URL` | Frontend WS base | `ws://localhost:8000/ws` or `/ws` | Yes |
-| `FRONTEND_URL` | Password-reset links | `http://localhost:5173` | Recommended |
-| `EMAIL_BACKEND` | Django email backend | `django.core.mail.backends.console.EmailBackend` | Optional |
-| `DEFAULT_FROM_EMAIL` | From address | `noreply@jira-clone.local` | Optional |
-| `USE_SQLITE_DEV` | Dev SQLite toggle | Compose sets `False` for Postgres | Dev only |
-| `DJANGO_SETTINGS_MODULE` | Settings module | `core.settings.production` (prod) | Prod |
+## Part A — One-time GitHub setup (`prod` branch + secrets)
 
-Templates: [`.env.example`](.env.example), [`.env.production.example`](.env.production.example).
-
-> Prod compose defaults `POSTGRES_USER` to `jira_prod_user` if unset. Align `.env` with that value (or override both compose and docs consistently).
-
-## 3. Local setup (verified)
+### A1. Commit your latest work on `main` (local)
 
 ```powershell
 cd Jira-board-clone
-Copy-Item .env.example .env
-docker compose up -d --build
-docker compose ps
+git checkout main
+git add -A
+git status
+git commit -m "Prepare production CI/CD, Mailpit SMTP demo, and deploy docs"
+git push -u origin main
 ```
 
-Access:
-
-- App: http://localhost:5173
-- API: http://localhost:8000/api/v1/
-- Swagger: http://localhost:8000/api/docs/swagger/
-
-Migrations run automatically on backend start (`migrate --noinput`).
-
-### Database seed users
-
-There is no fixture seed command. Create users via `/register` or:
+### A2. Create and push the `prod` branch
 
 ```powershell
-docker compose exec backend python manage.py createsuperuser
+git checkout main
+git pull origin main
+git checkout -b prod
+git push -u origin prod
 ```
 
-### Tests (verified commands)
+After this, GitHub will show both `main` and `prod`.
 
-```powershell
-docker compose exec -T backend python manage.py test apps --verbosity=1
-docker compose exec -T frontend npm test
-docker compose exec -T frontend npm run build
-```
+### A3. Add GitHub Actions secrets
 
-## 4. Staging
+Repo → **Settings** → **Secrets and variables** → **Actions** → **New repository secret**
 
-1. Copy `.env.production.example` → `.env` on the staging host.
-2. Set `DEBUG=False`, staging hostnames, strong DB/Redis secrets, `FRONTEND_URL=https://staging.example.com`.
-3. Launch:
+| Secret name | Example / meaning |
+| :--- | :--- |
+| `PROD_SERVER_IP` | `203.0.113.10` (VPS public IP) |
+| `PROD_SERVER_USER` | `ubuntu` or `root` (SSH user) |
+| `PROD_SSH_PRIVATE_KEY` | Full private key text (`-----BEGIN ... KEY-----`) |
+| `PROD_SERVER_PORT` | `22` (optional; default 22) |
+| `PROD_APP_PATH` | `/opt/jira-clone` (absolute path of the git clone on the server) |
+
+**SSH key tips**
+
+1. On your PC (or server), create a deploy key if needed:
+   ```bash
+   ssh-keygen -t ed25519 -C "github-deploy" -f deploy_key -N ""
+   ```
+2. Put **public** key in server `~/.ssh/authorized_keys`.
+3. Put **private** key contents into GitHub secret `PROD_SSH_PRIVATE_KEY`.
+
+---
+
+## Part B — One-time server setup (VPS)
+
+### B1. Server requirements
+
+- Ubuntu 22.04+ (or similar)
+- 2–4 vCPU, **4–8 GB RAM**, 40+ GB SSD
+- Docker Engine + Compose v2 installed
+- Ports **22** (SSH), **80** (HTTP), **443** (HTTPS if you terminate TLS on host)
+
+Install Docker (Ubuntu example):
 
 ```bash
-docker compose -f docker-compose.prod.yml up -d --build
+sudo apt update
+sudo apt install -y ca-certificates curl git
+curl -fsSL https://get.docker.com | sudo sh
+sudo usermod -aG docker $USER
+# log out and back in
+docker --version
+docker compose version
+```
+
+### B2. Clone the repo on the server (first time only)
+
+```bash
+sudo mkdir -p /opt
+sudo git clone -b prod https://github.com/varghesejojo/Jira-board-clone.git /opt/jira-clone
+cd /opt/jira-clone
+```
+
+Use SSH clone if the repo is private:
+
+```bash
+sudo git clone -b prod git@github.com:varghesejojo/Jira-board-clone.git /opt/jira-clone
+```
+
+Make sure the GitHub Actions SSH user can `cd /opt/jira-clone` and run Docker (own the folder or use a docker group user).
+
+```bash
+sudo chown -R $USER:$USER /opt/jira-clone
+chmod +x /opt/jira-clone/scripts/*.sh
+```
+
+### B3. Create production `.env` on the server
+
+```bash
+cd /opt/jira-clone
+cp .env.production.example .env
+nano .env
+```
+
+Fill **real** values (never commit this file):
+
+- Strong `SECRET_KEY`, `POSTGRES_PASSWORD`, `REDIS_PASSWORD`
+- `ALLOWED_HOSTS=your-domain-or-ip,backend,frontend,localhost`
+- `CORS_ALLOWED_ORIGINS=https://your-domain` (or `http://YOUR_IP` for IP-only demo)
+- `FRONTEND_URL=https://your-domain` (or `http://YOUR_IP`)
+- SMTP settings if you want real email (optional for first demo)
+
+> Keep `POSTGRES_USER=jira_prod_user` unless you change compose defaults too.
+
+### B4. First manual deploy (prove the server works)
+
+```bash
+cd /opt/jira-clone
+git checkout prod
+git pull origin prod
+./scripts/deploy.sh
 docker compose -f docker-compose.prod.yml ps
 ```
 
-4. Create an admin with `createsuperuser` as below.
-5. Point DNS / TLS (Cloudflare or Certbot) at the host.
-
-## 5. Production setup
-
-### Build and run
+Create admin:
 
 ```bash
-cp .env.production.example .env
-# edit secrets
-docker compose -f docker-compose.prod.yml up -d --build
 docker compose -f docker-compose.prod.yml exec backend python manage.py createsuperuser
 ```
 
-Or use [`scripts/deploy.sh`](scripts/deploy.sh) on the server (git pull + compose build + image prune).
+Open: `http://YOUR_SERVER_IP` (port 80).
 
-### GitHub Actions CD
+### B5. HTTPS (recommended for real demos)
 
-Workflow: [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml).
+**Option 1 — Cloudflare:** point DNS A record to server IP, SSL mode Full/Flexible as appropriate.
 
-Required secrets: `PROD_SERVER_IP`, `PROD_SERVER_USER`, `PROD_SSH_PRIVATE_KEY`, optional `PROD_SERVER_PORT`, and **`PROD_APP_PATH`** (absolute path to the clone on the server, e.g. `/opt/jira-clone`).
+**Option 2 — Certbot on host Nginx** in front of Docker port 80.
 
-### Database migrate / seed
+Until HTTPS is ready, you can demo on `http://IP`.
 
-```bash
-docker compose -f docker-compose.prod.yml exec backend python manage.py migrate --noinput
-# entrypoint also migrates on container start
-```
+---
 
-No automatic demo seed in production.
+## Part C — Everyday release (after setup)
 
-## 6. HTTPS, CORS, backups, logging, monitoring, rollback
-
-**HTTPS:** Terminate TLS on host Nginx/Certbot or Cloudflare (Full Strict). App compose exposes HTTP to the proxy.
-
-**CORS:** Set `CORS_ALLOWED_ORIGINS` to your HTTPS origin(s) in production settings.
-
-**Backups (local Windows, verified script present):**
+### From your PC
 
 ```powershell
-.\backup_db.ps1
-.\restore_db.ps1
+# 1) Finish work on main
+git checkout main
+git add -A
+git commit -m "Your change summary"
+git push origin main
+
+# 2) Promote main → prod
+git checkout prod
+git pull origin prod
+git merge main
+git push origin prod
 ```
 
-**Backups (Linux prod):** [`scripts/backup_prod.sh`](scripts/backup_prod.sh), [`scripts/restore_prod.sh`](scripts/restore_prod.sh).
+Pushing `prod` triggers **Deploy Production** in GitHub Actions.
 
-**Logging:**
+### Watch the deploy
+
+GitHub repo → **Actions** → latest **Deploy Production** run → confirm green.
+
+On server logs (optional):
 
 ```bash
+cd /opt/jira-clone
 docker compose -f docker-compose.prod.yml logs -f backend --tail=100
 ```
 
-Prod compose caps json-file logs (`max-size: 10m`, `max-file: 3`).
+---
 
-**Monitoring:** Not bundled. Planned: healthchecks + external uptime (UptimeRobot/Better Stack) and log shipping.
+## Part D — What CI/CD does
 
-**Rollback:** Redeploy previous git revision via `git checkout <sha>` + `./scripts/deploy.sh`, then restore DB dump if schema moved forward incompatibly.
+File: [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)
 
-## 7. Production security checklist
+1. Trigger: **push to `prod` only**
+2. GitHub runner SSHs into your VPS
+3. `cd $PROD_APP_PATH`
+4. `git checkout prod && git pull`
+5. Runs [`scripts/deploy.sh`](scripts/deploy.sh):
+   - `docker compose -f docker-compose.prod.yml --env-file .env up -d --build`
+   - prune old images
+
+`.env` stays **only on the server** (not in Git).
+
+---
+
+## Part E — Backups on the server
+
+```bash
+cd /opt/jira-clone
+chmod +x ./scripts/backup_prod.sh ./scripts/restore_prod.sh
+./scripts/backup_prod.sh
+```
+
+Cron example (daily 02:00):
+
+```cron
+0 2 * * * /opt/jira-clone/scripts/backup_prod.sh >> /var/log/jira_backup.log 2>&1
+```
+
+---
+
+## Part F — Environment variables (production)
+
+See [`.env.production.example`](.env.production.example). Important ones:
+
+| Name | Required | Notes |
+| :--- | :---: | :--- |
+| `SECRET_KEY` | Yes | Long random string |
+| `DEBUG` | Yes | Must be `False` |
+| `ALLOWED_HOSTS` | Yes | Domain/IP list |
+| `CORS_ALLOWED_ORIGINS` | Yes | Browser origin(s) |
+| `POSTGRES_*` | Yes | Match compose |
+| `REDIS_PASSWORD` | Yes | Used in Redis URL |
+| `FRONTEND_URL` | Yes | Password-reset links |
+| `EMAIL_*` | Demo optional | Real SMTP for live email |
+
+Local demo SMTP uses Mailpit (`http://localhost:8025`). Production should use SendGrid/SES/Mailgun/etc.
+
+---
+
+## Part G — Troubleshooting CI/CD
+
+| Problem | Fix |
+| :--- | :--- |
+| Actions fails: Permission denied (publickey) | Wrong private key / user / `authorized_keys` |
+| Actions fails: No such file `PROD_APP_PATH` | Secret path wrong; clone repo first |
+| Actions fails: `.env` missing | Create `.env` on server (Part B3) |
+| Deploy OK but site blank | Check `docker compose ... ps` and frontend/nginx logs |
+| 403 / CORS errors | Fix `CORS_ALLOWED_ORIGINS` + `ALLOWED_HOSTS` |
+| DB password auth failed | `.env` `POSTGRES_*` must match first-created volume; don’t change user/password after first boot without resetting volume |
+
+---
+
+## Security checklist (before company demo)
 
 - [ ] `DEBUG=False`
-- [ ] Unique strong `SECRET_KEY`, DB password, Redis password
-- [ ] `ALLOWED_HOSTS` and `CORS_ALLOWED_ORIGINS` locked to real domains
-- [ ] HTTPS / WSS only publicly
-- [ ] Rate limiting enabled (`AnonRateThrottle` / `UserRateThrottle` in settings)
-- [ ] Backend runs as non-root `appuser` in `Dockerfile.prod`
-- [ ] Never commit `.env`
-- [ ] Rotate invite temporary passwords shown once in admin UI; force password change after first login (**planned** force-change flag)
-- [ ] GitHub `PROD_APP_PATH` and SSH secrets restricted
-
-## 8. Hosting notes
-
-| Option | Fit |
-| :--- | :--- |
-| Single VPS + Docker Compose | Primary path (this repo) |
-| AWS EC2 / Lightsail | Same compose; attach EBS for Docker volumes |
-| DigitalOcean Droplet | Same |
-| Render / Railway | Possible with managed Postgres/Redis; rewrite Docker/procfiles — **not packaged** |
-| Vercel (frontend only) | SPA can deploy separately; API must stay on ASGI host |
-
-## 9. Troubleshooting
-
-| Symptom | Likely cause | Fix |
-| :--- | :--- | :--- |
-| `relation does not exist` | Fresh volume, migrations not applied | `docker compose exec backend python manage.py migrate` |
-| Empty DB after `down -v` | Volumes deleted | Restore `.\restore_db.ps1` |
-| 403 on API with org header | Spoofed / wrong `X-Organization-ID` | Switch org in UI or use membership org id |
-| Password reset “sent” but no inbox | Console email backend | Read `docker compose logs backend` for the message |
-| Swagger 404 at `/api/docs/` | Wrong path | Use `/api/docs/swagger/` |
-| Frontend cannot reach API | `VITE_API_BASE_URL` | Must be reachable from the browser (`localhost:8000` in local compose) |
-| Redis auth errors in prod | Missing `REDIS_PASSWORD` alignment | Match URL and `redis-server --requirepass` |
+- [ ] Strong secrets in server `.env` only
+- [ ] HTTPS if sharing outside LAN
+- [ ] Firewall: only 22/80/443 public
+- [ ] Daily backup cron tested once with restore
+- [ ] GitHub secrets restricted to this repo
+- [ ] `main` used for work; only `prod` goes live

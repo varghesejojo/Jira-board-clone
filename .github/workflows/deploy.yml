@@ -1,9 +1,10 @@
-name: Continuous Deployment (CD)
+name: Deploy Production
 
+# Only the prod branch deploys to the live server.
+# Develop on main → merge/push to prod → GitHub Actions deploys.
 on:
   push:
     branches:
-      - main
       - prod
 
 jobs:
@@ -25,4 +26,8 @@ jobs:
           script: |
             set -euo pipefail
             cd "${{ secrets.PROD_APP_PATH }}"
+            git fetch origin
+            git checkout prod
+            git pull --ff-only origin prod
+            chmod +x ./scripts/deploy.sh
             ./scripts/deploy.sh

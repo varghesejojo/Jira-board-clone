@@ -1,5 +1,7 @@
 import secrets
 import string
+from django.conf import settings
+from django.core.mail import send_mail
 from django.db import transaction
 from django.utils.text import slugify
 from rest_framework.exceptions import ValidationError, PermissionDenied, NotFound
@@ -7,6 +9,32 @@ from .models import Organization, OrganizationMembership, OrganizationInvitation
 from django.contrib.auth import get_user_model
 
 User = get_user_model()
+
+
+def send_org_invite_email(invitation, temp_password: str | None = None) -> None:
+    """Send invitation / welcome email (captured by Mailpit in local demo)."""
+    frontend_base = getattr(settings, 'FRONTEND_URL', 'http://localhost:5173').rstrip('/')
+    accept_url = f"{frontend_base}/invite/accept?token={invitation.token}"
+    lines = [
+        f"You have been invited to join {invitation.organization.name} on Jira Clone.",
+        "",
+        f"Accept invitation: {accept_url}",
+    ]
+    if temp_password:
+        lines.extend([
+            "",
+            f"An account was created for you.",
+            f"Email: {invitation.email}",
+            f"Temporary password: {temp_password}",
+            "Please sign in and change your password.",
+        ])
+    send_mail(
+        subject=f"Invitation to {invitation.organization.name}",
+        message="\n".join(lines),
+        from_email=getattr(settings, 'DEFAULT_FROM_EMAIL', 'noreply@jira-clone.local'),
+        recipient_list=[invitation.email],
+        fail_silently=False,
+    )
 
 
 def generate_temporary_password(length: int = 16) -> str:
@@ -79,6 +107,10 @@ def invite_member(organization, invited_by, email, role):
         email=email,
         role=role,
         invited_by=invited_by
+    )
+    invitation_id = invitation.id
+    transaction.on_commit(
+        lambda: send_org_invite_email(OrganizationInvitation.objects.get(id=invitation_id))
     )
     return invitation
 
@@ -194,6 +226,14 @@ def direct_approve_invitation(organization, invitation_id, actor):
 
     invitation.status = OrganizationInvitation.Status.ACCEPTED
     invitation.save()
+    invitation_id = invitation.id
+    password_for_email = temp_password
+    transaction.on_commit(
+        lambda: send_org_invite_email(
+            OrganizationInvitation.objects.get(id=invitation_id),
+            temp_password=password_for_email,
+        )
+    )
     return membership, user_created, temp_password
 
 @transaction.atomic

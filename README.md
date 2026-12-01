@@ -31,6 +31,7 @@ docker compose ps
 | Frontend | http://localhost:5173 |
 | API | http://localhost:8000/api/v1/ |
 | Swagger | http://localhost:8000/api/docs/swagger/ |
+| Dummy email inbox (Mailpit) | http://localhost:8025 |
 
 Daily start/stop (no rebuild):
 
@@ -75,15 +76,18 @@ Last verified: **28** backend OK, **3** frontend OK, production build OK.
 .\restore_db.ps1
 ```
 
-## Production
+## Production & CI/CD
+
+- Develop on **`main`**
+- Release on **`prod`** (push to `prod` → GitHub Actions deploys to your VPS)
+
+Full step-by-step (branch, secrets, server, HTTPS, backups): **[DEPLOYMENT.md](DEPLOYMENT.md)**
 
 ```bash
-cp .env.production.example .env
-docker compose -f docker-compose.prod.yml up -d --build
-./scripts/deploy.sh   # on the server after secrets are set
+# On server (first time)
+cp .env.production.example .env   # edit secrets
+./scripts/deploy.sh
 ```
-
-Details: [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ## Stack summary
 

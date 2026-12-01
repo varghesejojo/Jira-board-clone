@@ -128,7 +128,7 @@ def request_password_reset(email: str) -> None:
         ),
         from_email=getattr(settings, 'DEFAULT_FROM_EMAIL', 'noreply@jira-clone.local'),
         recipient_list=[user.email],
-        fail_silently=True,
+        fail_silently=False,
     )
 
 

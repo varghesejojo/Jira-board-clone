@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Production Zero-Downtime Deployment & Storage Management Script
+# Production deploy script (run on the server, usually via GitHub Actions)
 # Usage: ./scripts/deploy.sh
+# Expects: repo checked out on branch `prod`, with a local `.env` file present.
 # ==============================================================================
 
 set -euo pipefail
@@ -13,20 +14,28 @@ echo "==> [$(date)] Starting Production Deployment..."
 
 cd "$PROJECT_ROOT"
 
-# 1. Pull latest code from Git
-echo "==> Pulling latest changes from git repository..."
-git pull --ff-only
+if [[ ! -f .env ]]; then
+  echo "ERROR: .env missing in $PROJECT_ROOT"
+  echo "Copy .env.production.example to .env and fill secrets before deploying."
+  exit 1
+fi
 
-# 2. Build updated images and restart services
-echo "==> Building and starting updated containers..."
-docker compose -f docker-compose.prod.yml up -d --build --remove-orphans
+# Ensure we are on prod and up to date (safe if Actions already pulled)
+echo "==> Ensuring branch prod is up to date..."
+git fetch origin
+git checkout prod
+git pull --ff-only origin prod
 
-# 3. Clean up dangling images (unnamed old images replaced by the build)
-echo "==> Cleaning up dangling images..."
+echo "==> Building and starting production containers..."
+docker compose -f docker-compose.prod.yml --env-file .env up -d --build --remove-orphans
+
+echo "==> Cleaning dangling images..."
 docker image prune -f
 
-# 4. Clean up old build cache (prevents Docker BuildKit from consuming disk)
 echo "==> Trimming Docker build cache (keeping up to 2GB)..."
 docker builder prune -f --keep-storage 2GB || true
 
-echo "==> [$(date)] Deployment finished! Storage has been cleanly optimized."
+echo "==> Container status:"
+docker compose -f docker-compose.prod.yml ps
+
+echo "==> [$(date)] Deployment finished."
