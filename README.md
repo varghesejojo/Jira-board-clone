@@ -69,12 +69,91 @@ Last verified: **28** backend OK, **3** frontend OK, production build OK.
 | [TEST_GUIDE.md](TEST_GUIDE.md) | Automated commands + manual checklist |
 | [DEPLOYMENT.md](DEPLOYMENT.md) | Env vars, staging/prod, security, troubleshooting |
 
-## Backup / restore (Windows)
+## Backup / restore
+
+### Local (Windows)
 
 ```powershell
 .\backup_db.ps1
 .\restore_db.ps1
 ```
+
+### Production server (daily backup)
+
+Scripts on the VPS (`/opt/jira-clone`):
+
+| Script | Purpose |
+| :--- | :--- |
+| `scripts/backup_prod.sh` | Dump Postgres DB into `backups/` (gzip) |
+| `scripts/restore_prod.sh` | Restore from latest or a chosen backup file |
+
+**Enable daily backup** (keeps ~30 days of DB dumps on the server):
+
+```bash
+cd /opt/jira-clone
+chmod +x scripts/backup_prod.sh scripts/restore_prod.sh
+./scripts/backup_prod.sh          # test once
+crontab -e                        # add the line below
+```
+
+```cron
+0 2 * * * /opt/jira-clone/scripts/backup_prod.sh >> /opt/jira-clone/backups/backup.log 2>&1
+```
+
+Restore if data is lost:
+
+```bash
+cd /opt/jira-clone
+./scripts/restore_prod.sh
+# or: ./scripts/restore_prod.sh backups/db_prod_YYYYMMDD_HHMMSS.sql.gz
+```
+
+Do **not** commit `.env`, passwords, or private SSH keys. Keep secrets only on the server (and in GitHub Actions secrets for CI/CD). For stronger safety, copy `backups/` off the VM periodically (Object Storage / local PC).
+
+## Server cheat sheet (copy/paste)
+
+From your PC:
+
+```powershell
+ssh jira-oci
+```
+
+On the server (all paths under `/opt/jira-clone`):
+
+```bash
+cd /opt/jira-clone
+
+# Status — backend, frontend, postgres, redis, celery worker/beat
+docker compose -f docker-compose.prod.yml ps
+
+# Live logs (Ctrl+C to stop)
+docker compose -f docker-compose.prod.yml logs -f --tail=100
+docker compose -f docker-compose.prod.yml logs -f backend --tail=100
+docker compose -f docker-compose.prod.yml logs -f celery_worker --tail=100
+
+# Restart one service or everything
+docker compose -f docker-compose.prod.yml restart backend
+docker compose -f docker-compose.prod.yml restart celery_worker celery_beat
+docker compose -f docker-compose.prod.yml restart
+
+# Redeploy after code changes on prod branch
+./scripts/deploy.sh
+
+# Backup now / list backups / cron
+./scripts/backup_prod.sh
+ls -lh backups/
+crontab -l
+tail -n 50 backups/backup.log
+
+# Create admin user
+docker compose -f docker-compose.prod.yml exec backend python manage.py createsuperuser
+
+# Edit env (then restart/redeploy for changes to apply)
+nano .env
+./scripts/deploy.sh
+```
+
+App URL (IP demo): `http://YOUR_PUBLIC_IP` — replace with your OCI public IP.
 
 ## Production & CI/CD
 
@@ -85,9 +164,11 @@ Full step-by-step (branch, secrets, server, HTTPS, backups): **[DEPLOYMENT.md](D
 
 ```bash
 # On server (first time)
-cp .env.production.example .env   # edit secrets
+cp .env.production.example .env   # edit secrets on the server only — never commit
 ./scripts/deploy.sh
 ```
+
+SSH from your PC uses a local `~/.ssh/config` host alias (example: `ssh jira-oci`). Do not put private keys or real passwords in this README.
 
 ## Stack summary
 

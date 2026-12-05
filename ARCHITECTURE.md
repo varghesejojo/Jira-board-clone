@@ -75,24 +75,24 @@ Tenant boundary: every business row that matters carries `organization_id` (via 
 
 ```mermaid
 erDiagram
-  ORGANIZATION ||--o{ ORGANIZATION_MEMBERSHIP : has
-  USER ||--o{ ORGANIZATION_MEMBERSHIP : joins
-  ORGANIZATION ||--o{ TEAM : contains
-  ORGANIZATION ||--o{ PROJECT : owns
-  PROJECT ||--o{ PROJECT_MEMBERSHIP : assigns
+    ORGANIZATION ||--o{ ORGANIZATION_MEMBERSHIP : has
+    USER ||--o{ ORGANIZATION_MEMBERSHIP : joins
+    ORGANIZATION ||--o{ TEAM : contains
+    ORGANIZATION ||--o{ PROJECT : owns
+    PROJECT ||--o{ PROJECT_MEMBERSHIP : assigns
   PROJECT ||--o{ WORKFLOW_STATUS : defines
-  PROJECT ||--o{ BOARD : provides
+    PROJECT ||--o{ BOARD : provides
   BOARD ||--o{ BOARD_COLUMN : has
   BOARD_COLUMN }o--|| WORKFLOW_STATUS : maps
   PROJECT ||--o{ SPRINT : plans
-  PROJECT ||--o{ ISSUE : contains
+    PROJECT ||--o{ ISSUE : contains
   ISSUE }o--o| SPRINT : optional
   ISSUE ||--o{ ISSUE_COMMENT : has
   ISSUE ||--o{ ISSUE_ATTACHMENT : has
   ISSUE ||--o{ ISSUE_WORKLOG : has
   ISSUE ||--o{ ISSUE_HISTORY : has
-  ISSUE ||--o{ ISSUE_LINK : source
-  USER ||--o{ NOTIFICATION : receives
+    ISSUE ||--o{ ISSUE_LINK : source
+    USER ||--o{ NOTIFICATION : receives
   USER ||--o{ PASSWORD_RESET_TOKEN : has
 ```
 
